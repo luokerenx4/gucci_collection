@@ -1,0 +1,219 @@
+{
+  "id": "2605.28534",
+  "titleZh": "GUI-CIDER：基于因果内化与密度感知示例重选的 GUI 智能体中期训练",
+  "takeaways": [
+    "提出三阶段中期训练框架 ==GUI-CIDER==，从轨迹提炼纯文本规划与因果知识并构建 ==100M tokens 语料==。",
+    "设计满足四项理论性质的==密度感知示例重选函数==，在去冗余的同时优先保留高因果密度样本。",
+    "相比纯后训练基线带来平均 ==9.70% 任务成功率相对提升==，8B 模型界面知识逼近 Claude-Sonnet-4.5。"
+  ],
+  "bodyPages": 9,
+  "fullText": true,
+  "sections": [
+    {
+      "heading": "标题与作者信息 / Title & Authors",
+      "pageHint": 1,
+      "paragraphs": [
+        "GUI-CIDER：通过因果内化与密度感知样本重选实现 GUI 智能体的中期训练（GUI-CIDER: Mid-training GUI Agents via Causal Internalization and Density-aware Exemplar Reselection）",
+        "作者：Zheng Wu$^{1,2*}$、Chengcheng Han$^2$、Zhengxi Lu$^{2,3}$、Tianjie Ju$^{1,2}$、Yanyu Chen$^{2,4}$、Qi Gu$^{2\\dagger}$、Xunliang Cai$^2$、Zhuosheng Zhang$^{1\\dagger}$",
+        "单位：$^1$ 上海交通大学计算机学院；$^2$ 美团（Meituan）；$^3$ 浙江大学；$^4$ 香港中文大学",
+        "联系邮箱：`{wzh815918208,zhangzs}@sjtu.edu.cn`、`guqi03@meituan.com`",
+        "$^*$ 本研究工作在 Zheng Wu、Zhengxi Lu、Tianjie Ju 和 Yanyu Chen 于美团实习期间完成。$^\\dagger$ 通讯作者。"
+      ]
+    },
+    {
+      "heading": "摘要 / Abstract",
+      "pageHint": 1,
+      "paragraphs": [
+        "尽管多模态大语言模型在构建图形用户界面（GUI）智能体方面取得了快速进展，但其在真实场景中的任务完成能力从根本上受限于对 GUI 操作相关世界知识的匮乏。现有方案通常依赖高成本的多智能体脚手架，或依赖监督微调（SFT）与强化学习（RL）等传统后训练范式。然而，后训练仅允许智能体通过动作标注或奖励信号隐式地吸收世界知识，这导致低效的轨迹记忆，而非真正的理解。因此，亟需一种能够实现该类知识显式学习的方法。为此，我们提出了 GUI-CIDER，==一种通过因果内化（Causal Internalization）与密度感知样本重选（Density-aware Exemplar Reselection）显式内化 GUI 世界知识的中期训练方法==。GUI-CIDER 按三个阶段运行：（1）数据合成，将 GUI 轨迹中的静态规划知识与动态因果知识蒸馏为文本；（2）样本重选，通过奖励因果结构并惩罚语义冗余来对语料库进行筛选；（3）中期训练，利用精炼后的数据将所获取的知识嵌入模型。在两个 GUI 知识基准和三个任务完成基准上的大量实验表明，GUI-CIDER 能够持续提升智能体对 GUI 操作的理解能力及其任务成功率。相关代码可在 https://github.com/Wuzheng02/GUI-CIDER 获取。"
+      ]
+    },
+    {
+      "heading": "1 引言 / Introduction",
+      "pageHint": 1,
+      "paragraphs": [
+        "随着多模态大语言模型（MLLMs）在推理（Bai et al., 2025）、规划（Wei et al., 2025; Chen et al., 2026b）、感知（Yu et al., 2025）和决策（Sun et al., 2025）方面的快速发展，基于 MLLM 的图形用户界面（GUI）智能体（Tang et al., 2025）如今已能够遵循用户指令，通过模拟人类动作（如点击和滚动），自主控制数字设备（例如计算机（Sager et al., 2026）和智能手机（Wu et al., 2025a））。",
+        "图 1：GUI-CIDER 的研究动机。(a) 当前的单智能体方法缺乏 GUI 世界知识，无法理解加号图标代表添加任务。(b) 外部脚手架可以通过调用通用智能体来获取底层操作指令，但这种方式耗时较长。(c) GUI-CIDER 通过在高质量 GUI 世界知识上进行中期训练，使单个智能体即可完成该任务。",
+        "现有的 GUI 智能体研究通过监督微调（SFT）（Zhang and Zhang, 2024; Ma et al., 2024）和强化学习（RL）（Lu et al., 2026; Luo et al., 2025）等后训练方法，提升了元素定位（element grounding）（Liu et al., 2026; Tang et al., 2026）和任务完成（Bai et al., 2024; Xu et al., 2025）能力。然而，相关研究（Shi et al., 2025; Li et al., 2025）指出，随着 GUI 智能体的不断演进，==真正的能力瓶颈正日益源于对 GUI 操作相关世界知识的缺乏==。",
+        "尽管将一个能力较强的通用模型接入多智能体系统（Yang et al., 2025; Wang et al., 2024）能够弥补 GUI 智能体在世界知识方面的不足，但这会引入额外的计算开销与脚手架复杂度。",
+        "相比之下，将世界知识内化到智能体自身内部更为高效，然而传统的后训练（SFT/RL）仅通过动作标签或奖励信号隐式地编码此类知识，这往往促使模型进行轨迹记忆，而非真正的理解。",
+        "因此，一种能够实现显式学习的方法势在必行。",
+        "基于此，如图 1 所示，我们提出了 GUI-CIDER，一种面向 GUI 智能体的中期训练方法，通过因果内化（Causal Internalization）和密度感知样本重选（Density-aware Exemplar Reselection）将世界知识显式内化至智能体中。",
+        "GUI-CIDER 由三个阶段组成：（1）数据合成阶段，（2）样本重选阶段，以及（3）中期训练阶段。在数据合成阶段，GUI-CIDER 采用专用的合成流水线，从公开可用的 GUI 智能体数据集（Li et al., 2024; Lu et al., 2025; Zhang et al., 2024）中生成面向 GUI 智能体领域的静态规划知识与动态因果知识。在样本重选阶段，GUI-CIDER 通过因果信息保留（causal-informed retention）以及基于 $K$ 近邻的相对密度估计，对上一阶段生成的数据进行筛选，从而得到一个==具备强推理结构且低冗余的高质量语料库==。在中期训练阶段，GUI-CIDER 利用这一高质量语料库通过中期训练对 GUI 智能体进行训练，从而将世界知识显式内化到 GUI 智能体之中。",
+        "我们在三个 GUI 智能体任务完成基准（Li et al., 2024; Lu et al., 2025; Zhang et al., 2024）和两个 GUI 智能体知识基准（Wang et al., 2025; Shi et al., 2025）上开展了大量实验。实验结果表明，与后训练基线相比，GUI-CIDER 在任务成功率上取得了 ==9.70% 的平均相对提升==。同时，在 GUI 知识基准上，它使一个 8B 参数规模的智能体达到了==接近 Claude-Sonnet-4.5 的水平==。此外，通过模型对比分析，我们表明中期训练的目标应当是通用智能体，而非在 GUI 智能体领域经过过度专门化后训练的模型。进一步地，我们通过消融实验验证了 GUI-CIDER 流水线的合理性。",
+        "综上所述，我们的贡献主要体现在以下三个方面：",
+        "(i) 我们提出了 GUI-CIDER，一种面向 GUI 智能体的中期训练方法，通过因果内化与密度感知样本重选将与 GUI 智能体相关的世界知识显式内化到智能体之中。",
+        "(ii) 我们贡献了一个由 GUI-CIDER 数据合成阶段生成的、规模约 ==100M tokens== 的语料库，为社区的相关研究提供了宝贵资源。",
+        "(iii) 通过大量实验，我们证明了 GUI-CIDER 不仅能够提升 GUI 智能体关于 GUI 操作的世界知识水平，还能增强其任务完成表现。"
+      ]
+    },
+    {
+      "heading": "2 相关工作 / Related Work",
+      "pageHint": 2,
+      "paragraphs": [
+        "在本节中，我们首先介绍 GUI 智能体领域的最新进展，随后介绍关于 (M)LLM 中期训练的相关工作。"
+      ]
+    },
+    {
+      "heading": "2.1 GUI 智能体 / GUI Agents",
+      "pageHint": 2,
+      "paragraphs": [
+        "GUI 智能体是一类通过模拟点击和滚动等人类动作（Tang et al., 2025; Hu et al., 2025），从而操控计算机（Sager et al., 2026）、网页（He et al., 2024）以及智能手机（Zhang and Zhang, 2024; Wu et al., 2025a）等智能终端的智能体。现有构建 GUI 智能体的研究工作大致可分为两类：基于单智能体的方法和基于多智能体系统的方法。基于单智能体的 GUI 智能体通常通过预训练和后训练进行开发。预训练增强了智能体的感知（Ma et al., 2024）和定位（grounding）能力（Wu et al., 2025b）。另一方面，后训练方法主要通过 SFT（Wu et al., 2025c）和 RL（Lu et al., 2026; Zhou et al., 2026; Tang et al., 2026）等技术提升智能体的任务完成能力。基于多智能体系统的 GUI 智能体则将规划（Wang et al., 2024）、反思（Li et al., 2026）和执行（Yang et al., 2025; Agashe et al.）等能力分配给不同的智能体，以适应不同的任务。然而，==现有研究中鲜有工作通过中期训练来增强 GUI 智能体的世界知识==。"
+      ]
+    },
+    {
+      "heading": "2.2 (M)LLM 的中期训练 / Mid-training for (M)LLM",
+      "pageHint": 2,
+      "paragraphs": [
+        "中期训练在预训练与后训练之间起到了桥梁作用（Tu et al., 2025; Mo et al., 2025），在保留预训练阶段所习得通用能力的同时，将知识扩展至特定专业领域。现有的 (M)LLM（Team et al., 2025; Hu et al., 2024; Liu et al., 2024）开展了数据收集、数据合成、数据筛选，（注：原文第 2 页末尾在此截断，待续）",
+        "图 2：GUI-CIDER 的流程框架。在数据合成阶段，GUI-CIDER 从原始 GUI 轨迹中合成 GUI 世界知识；在范例重选阶段，GUI-CIDER 从合成语料库中筛选出兼具强推理结构与低冗余度的高质量语料；在中期训练阶段，GUI-CIDER 通过在该高质量语料上进行中期训练，将 GUI 世界知识内化到 GUI 智能体中。",
+        "以及来自高质量数学（Paster et al., 2024; Han et al., 2024）、问答（Wei et al.; Ding et al., 2023）和代码（Kocetkov et al.; Lozhkov et al., 2024; Luo et al., 2024）领域的数据去污工作。然而，目前通过中期训练为 GUI 智能体内化领域知识的研究仍然非常匮乏。UI-Venus-1.5（Team et al., 2026）虽然采用了中期训练，但既未开源数据，也未提供具体细节。因此，==探索 GUI 智能体如何通过中期训练实现知识内化具有重要价值==。"
+      ]
+    },
+    {
+      "heading": "3 GUI-CIDER",
+      "pageHint": 3,
+      "paragraphs": [
+        "本节将介绍一种面向 GUI 智能体的中期训练方法——GUI-CIDER，其全称为因果内化与密度感知范例重选（Causal Internalization and Density-aware Exemplar Reselection）。如图 2 所示，==GUI-CIDER 由数据合成、范例重选和中期训练三个阶段组成==。下面我们将依次对这三个阶段进行详细介绍。"
+      ]
+    },
+    {
+      "heading": "3.1 第一阶段：数据合成 / Stage 1: Data Synthesis",
+      "pageHint": 3,
+      "paragraphs": [
+        "给定原始 GUI 智能体领域数据集 $D = \\{\\tau_1, \\tau_2, \\dots, \\tau_N\\}$，其中每条轨迹 $\\tau$ 由一条任务指令 $T$ 以及一系列屏幕截图和动作序列 $\\{(s_i, a_i)\\}_{i=1}^L$ 构成，我们据此合成富含知识的增强样本 $x$。具体而言，合成样本 $x$ 涵盖两个主要维度：==静态规划知识（static planning knowledge）与动态因果知识（dynamic causal knowledge）==。",
+        "**静态规划知识提取（Static Planning Knowledge Extraction）。** 为实现层次化任务分解，我们利用高容量大语言模型（LLM）作为潜在知识先验，将规划过程形式化为结构化推理任务。具体来说，规划函数 $P(\\cdot)$ 由专家模型实例化，通过零样本推理生成层次化分解结果：\n$$S = P(T; M_{\\text{exp}}) = \\{g_1, g_2, \\dots, g_n\\}, \\quad (1)$$\n其中 $M_{\\text{exp}}$ 表示专家推理引擎，$g_j$ 表示自然语言形式的高层子目标。这一转换将抽象的用户意图转化为可执行的动作图谱，为智能体的长期规划提供了密集的监督信号。",
+        "**动态因果知识合成（Dynamic Causal Knowledge Synthesis）。** 为了显式建模环境状态转移动力学与决策逻辑，同时生成纯文本形式的知识样本，我们将知识提取重构为基于文本的语义与因果归纳过程。该过程通过以下两个专门的推理模块完成：",
+        "（i）语义行为锚定（Semantic Behavioral Grounding）：映射函数 $B(a_t, v_t)$ 将原始底层动作原语 $a_t$ 及其对应的 UI 元数据 $v_t$（例如视图层级结构 view hierarchy）翻译为人类可理解的语义描述 $a_t^{\\text{nl}}$。该阶段弥合了离散像素级坐标与高层功能意图之间的鸿沟。",
+        "（ii）文本状态抽象与因果逻辑归纳（Textual State Abstraction and Causal Logic Induction）：首先通过视觉-语言接口将视觉截图 $s_{t-1}$ 和 $s_t$ 转换为自然语言状态描述 $d_{t-1}$ 和 $d_t$。随后，针对任务 $T$ 下的每一次状态转移，我们引入==仅在纯文本表征上运行的因果分析器 $C(\\cdot)$，通过提示专家模型对所描述的状态进行回溯与反事实分析，在自包含的文本推理依据 $R_t$ 中提炼出底层状态转移逻辑==：\n$$R_t = C(T, d_{t-1}, a_t^{\\text{nl}}, d_t \\mid M_{\\text{exp}}) = \\{d_{t-1}, d_t, \\text{Trig}_t, \\text{Mech}_t, \\text{CoT}_t\\}, \\quad (2)$$\n其中 $\\text{Trig}_t$、$\\text{Mech}_t$ 和 $\\text{CoT}_t$ 分别表示动作触发条件（action trigger）、底层 UI 机制（underlying UI mechanism）以及思维链推理依据（chain-of-thought rationale）。由于状态描述 $d_{t-1}$ 和 $d_t$ 被显式存储为 $R_t$ 的一部分，使得该推理依据具备自包含性，从而在最终样本中无需保留原始屏幕截图。",
+        "由此，最终合成的样本 $x$ 被定义为一个纯文本、知识丰富的元组：$x = \\langle T, S, a_t^{\\text{nl}}, R_t \\rangle$。"
+      ]
+    },
+    {
+      "heading": "3.2 第二阶段：范例重选 / Stage 2: Exemplar Reselection",
+      "pageHint": 4,
+      "paragraphs": [
+        "为进一步精炼合成语料库 $X = \\{x_1, \\dots, x_M\\}$，我们采用密度感知范例重选策略。设 $\\phi(x)$ 为样本 $x$ 在潜在空间 $Z \\subseteq \\mathbb{R}^d$ 中的嵌入表示。",
+        "**因果信息保留（Causal-Informed Retention）。** 借鉴现有研究工作（Chen et al., 2026a），我们首先基于因果逻辑词元的计数定义一个因果显著性函数 $f(x)$：\n$$f(x) = \\tanh\\left(\\frac{K(x)}{\\gamma}\\right), \\quad (3)$$\n其中 $K(x)$ 表示 $R_t$ 中因果逻辑词元的数量，$\\gamma$ 用于控制因果缩放比例。此处，因果逻辑词元泛指承载因果或逻辑语义的词语及短语（例如 'if'、'unless'、'because'、'due to'）。详细的因果逻辑关键词列表参见附录 E。",
+        "**相对密度估计（Relative Density Estimation）。** 局部密度 $d(x)$ 基于 $K$ 近邻距离与全局平均距离之比来定义。设原始比值为：\n$$r(x) = \\frac{\\frac{1}{K} \\sum_{z \\in \\text{KNN}(\\phi(x))} \\|\\phi(x) - z\\|_2}{\\frac{1}{M} \\sum_{z' \\in X} \\|\\phi(x) - z'\\|_2}. \\quad (4)$$\n为获得取值范围在 $[0, 1]$ 内的密度得分，我们在特征集合 $X$ 的所有样本上应用最小-最大归一化（min-max normalization）：\n$$d(x) = \\frac{r(x) - \\min_{x' \\in X} r(x')}{\\max_{x' \\in X} r(x') - \\min_{x' \\in X} r(x')}. \\quad (5)$$",
+        "随后，==每个样本 $x$ 的保留概率 $g(x)$ 由其语义密度 $d(x)$ 与因果显著性 $f(x)$ 的非线性组合给出==：\n$$g(x) = \\frac{1}{1 + \\alpha d(x)} + \\lambda \\cdot f(x) \\cdot \\left(1 - \\frac{1}{1 + \\alpha d(x)}\\right), \\quad (6)$$\n其中 $\\alpha$ 是控制密度敏感度的超参数，而 $\\lambda \\in [0, 1]$ 是因果重要性的权重。",
+        "最后，通过以概率 $g(x)$ 保留每个样本 $x$，构建高质量语料库 $X_{\\text{high}}$：\n$$X_{\\text{high}} = \\{x \\in X \\mid \\xi_x \\leq g(x)\\}, \\quad (7)$$\n其中 $\\xi_x \\sim \\text{Uniform}(0, 1)$ 针对每个样本 $x$ 独立采样。"
+      ]
+    },
+    {
+      "heading": "3.3 第三阶段：中期训练 / Stage 3: Mid-training",
+      "pageHint": 4,
+      "paragraphs": [
+        "在中期训练阶段，我们直接在高质量语料库 $X_{\\text{high}}$ 上执行下一词元预测（next-token prediction）。对于每个合成样本 $x$，我们首先按固定顺序拼接其各个组成部分，将其格式化为单个词元序列。在此过程中不区分输入与输出：整个序列均作为纯文本流用于自回归语言建模。训练目标是序列上所有词元的标准因果语言建模损失：\n$$\\mathcal{L}_{\\text{mid}} = -\\sum_{x \\in X_{\\text{high}}} \\sum_{i=1}^{L_x} \\log P_\\theta(y_i \\mid y_{<i}), \\quad (8)$$\n其中 $L_x$ 是样本 $x$ 序列化后的总词元数，$y_i$ 表示第 $i$ 个词元。通过优化 $\\mathcal{L}_{\\text{mid}}$，模型==将状态转移动力学 $P(s_t \\mid s_{t-1}, a_t)$ 与底层世界知识直接内化至其参数记忆中，在无需外部运行时脚手架的情况下实现因果内化==。"
+      ]
+    },
+    {
+      "heading": "4 保留函数 g(x) 是一个好函数吗？ / Is the Retention Function g(x) a Good Function?",
+      "pageHint": 5,
+      "paragraphs": [
+        "在本节中，我们首先介绍在当前任务设定下一个优良保留函数 $g(x)$ 应当具备的性质，随后提供理论证明，论证 GUI-CIDER 所设计的保留函数 $g(x)$ 满足所有这些性质。"
+      ]
+    },
+    {
+      "heading": "4.1 保留函数 g(x) 的性质 / Properties for the Retention Function g(x)",
+      "pageHint": 5,
+      "paragraphs": [
+        "为了有效筛选出兼具强推理结构与低冗余度的高价值样本，保留函数 $g(x)$ 应当具备以下四项性质：",
+        "**性质 1（因果单调性 / Causal Monotonicity）** $g(x)$ 应当关于因果显著性 $f(x)$ 单调递增。\n包含更多因果逻辑词元的样本蕴含更丰富的推理结构，因此理应获得更高的保留概率。",
+        "**性质 2（密度惩罚 / Density Penalty）** $g(x)$ 应当关于密度 $d(x)$ 单调递减。\n较高的密度意味着许多不同样本共享相似的语义，从而造成冗余；因此，应当对其保留概率施加相应的惩罚。",
+        "**性质 3（密度序保持 / Density Order Preservation）** $g(x)$ 应当满足 $\\frac{\\partial}{\\partial d}\\big(d \\cdot g(x)\\big) > 0$。\n尽管我们对语料库进行了过滤，但不能颠倒语义空间原有的密度排序，从而保持相对密度结构不变。",
+        "**性质 4（密度-因果协同 / Density-Causal Synergy）** $g(x)$ 应当满足 $\\frac{\\partial^2 g(x)}{\\partial f \\partial d} > 0$。\n在语义冗余度较高的密集区域，样本间的留存竞争更为激烈。因此，==因果显著性的提升应当为保留概率带来更大的边际收益==，从而使逻辑最严谨的范例能够从高度冗余的样本中脱颖而出。"
+      ]
+    },
+    {
+      "heading": "4.2 理论证明 / Theoretical Support",
+      "pageHint": 5,
+      "paragraphs": [
+        "下面我们证明 GUI-CIDER 中定义的保留函数满足这三项性质（注：下文实际逐一证明了全部四项性质）。",
+        "**性质 1 的证明：** 对于固定密度 $d$，$g$ 关于 $f$ 的偏导数为\n$$\\frac{\\partial g}{\\partial f} = \\lambda \\left(1 - \\frac{1}{1 + \\alpha d}\\right) = \\lambda \\frac{\\alpha d}{1 + \\alpha d}. \\quad (9)$$\n由于 $\\lambda \\geq 0$、$\\alpha > 0$ 且 $d \\geq 0$，我们有 $\\frac{\\partial g}{\\partial f} \\geq 0$。因此，$g(x)$ 关于 $f(x)$ 单调不减。对于任意满足 $d > 0$ 的样本，该偏导数严格大于零，从而确保更高的因果显著性会严格提高其保留概率。",
+        "**性质 2 的证明：** $g$ 关于密度 $d$ 的偏导数为\n$$\\frac{\\partial g}{\\partial d} = -\\frac{\\alpha (1 - \\lambda f)}{(1 + \\alpha d)^2}. \\quad (10)$$\n由于 $f \\in [0, 1)$ 且 $\\lambda \\in [0, 1]$，故有 $1 - \\lambda f \\geq 0$。结合 $\\alpha > 0$，该偏导数非正，因此 $g(x)$ 关于 $d(x)$ 单调不增。这直接施加了冗余惩罚：密度越高的样本，其获得的保留概率越低。",
+        "**性质 3 的证明：** 对于乘积项 $d \\cdot g(x)$：\n$$\\frac{\\partial}{\\partial d}\\big(d \\cdot g\\big) = g + d \\cdot \\frac{\\partial g}{\\partial d} = \\lambda f + \\frac{1 - \\lambda f}{1 + \\alpha d} - \\frac{\\alpha d (1 - \\lambda f)}{(1 + \\alpha d)^2} = \\lambda f + (1 - \\lambda f)\\frac{1 + \\alpha d - \\alpha d}{(1 + \\alpha d)^2} = \\lambda f + \\frac{1 - \\lambda f}{(1 + \\alpha d)^2}. \\quad (11)$$\n由于 $\\lambda f \\geq 0$、$1 - \\lambda f \\geq 0$ 且分母严格为正，在所有合法参数设置下均可得 $\\frac{\\partial}{\\partial d}(d \\cdot g) > 0$。这保证了若两个样本的密度满足 $d_1 < d_2$，则有 $d_1 \\cdot g(x_1) < d_2 \\cdot g(x_2)$（在其他条件相同的情况下），从而忠实地保留了语义空间原有的密度排序。",
+        "**性质 4 的证明：** $g(x)$ 的混合二阶偏导数为：\n$$\\frac{\\partial^2 g}{\\partial f \\partial d} = \\frac{\\partial}{\\partial d}\\left(\\lambda \\frac{\\alpha d}{1 + \\alpha d}\\right) = \\frac{\\lambda \\alpha}{(1 + \\alpha d)^2}. \\quad (12)$$\n在 $\\lambda > 0$ 且 $\\alpha > 0$ 的条件下，严格有 $\\frac{\\partial^2 g}{\\partial f \\partial d} > 0$。这保证了==因果显著性 $f$ 的边际效用随密度 $d$ 单调递增==，从而在冗余簇中有效优先保留具备高质量推理结构的样本。"
+      ]
+    },
+    {
+      "heading": "续上节（第 6 页图表）",
+      "pageHint": 6,
+      "paragraphs": [
+        "| 任务类别 (Task Category) | 数据集 (Dataset) | 评估格式 (Evaluation Format) | 训练集规模 (Train Size) | 测试集规模 (Test Size) |\n| :--- | :--- | :--- | :--- | :--- |\n| GUI 智能体知识 (GUI Agent Knowledge) | MMBench-GUI L1 | MCQ | - | 3,561 |\n| GUI 智能体知识 (GUI Agent Knowledge) | GUI Knowledge Bench | T/F, MCQ | - | 3,483 |\n| GUI 智能体任务完成 (GUI Agent Task Completion) | AITZ | Action Generation | 13,919 | 4,723 |\n| GUI 智能体任务完成 (GUI Agent Task Completion) | AndroidControl | Action Generation | 69,670 | 7,836 |\n| GUI 智能体任务完成 (GUI Agent Task Completion) | GUI-Odyssey | Action Generation | 102,086 | 25,807 |",
+        "表 1：数据集与评估格式概览。",
+        "| 方法 (Method) | AITZ Type | AITZ SR | AITZ TSR | AndroidControl Type | AndroidControl SR | AndroidControl TSR | GUI-Odyssey Type | GUI-Odyssey SR | GUI-Odyssey TSR |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| **Qwen3-VL-4B-Instruct** | | | | | | | | | |\n| Zero-shot | 59.58 | 39.53 | 0.79 | 74.92 | 51.82 | 13.60 | 61.89 | 41.00 | 0.30 |\n| GUI-CIDER | 60.46 | 41.22 | 0.99 | 76.24 | 53.58 | 14.43 | 64.83 | 43.45 | 0.42 |\n| Post-training | 76.63 | 60.43 | 4.94 | 85.07 | 68.75 | 28.43 | 89.72 | 73.46 | 3.86 |\n| GUI-CIDER + Post-training | 77.43 | 61.87 | 5.14 | 85.17 | 69.77 | 28.56 | 89.47 | 75.36 | 4.34 |\n| **Qwen3-VL-8B-Instruct** | | | | | | | | | |\n| Zero-shot | 56.91 | 40.82 | 0.99 | 73.92 | 52.49 | 13.96 | 67.86 | 44.16 | 0.36 |\n| GUI-CIDER | 60.70 | 42.07 | 1.58 | 74.87 | 54.09 | 15.13 | 70.26 | 48.55 | 0.36 |\n| Post-training | 72.98 | 58.16 | 4.15 | 83.50 | 65.34 | 23.46 | 88.82 | 71.74 | 3.32 |\n| GUI-CIDER + Post-training | 73.70 | 60.33 | 5.14 | 83.41 | 66.82 | 25.35 | 89.65 | 73.36 | 3.63 |",
+        "表 2：AITZ、AndroidControl 与 GUI-Odyssey 基准测试结果。==无论是与 zero-shot 方法还是后训练方法相比，引入中期训练过程均能带来性能提升。=="
+      ]
+    },
+    {
+      "heading": "5 实验 / Experiment",
+      "pageHint": 6,
+      "paragraphs": [
+        "在本节中，我们首先介绍 GUI-CIDER 实验的具体实现，随后呈现主要实验结果并展开分析。"
+      ]
+    },
+    {
+      "heading": "5.1 实现细节 / Implementation",
+      "pageHint": 6,
+      "paragraphs": [
+        "**数据集（Dataset）。** 如表 1 所示，我们在三个用于 GUI 智能体任务完成的基准数据集——AITZ (Zhang et al., 2024)、AndroidControl (Li et al., 2024) 和 GUI-Odyssey (Lu et al., 2025) 上开展了广泛实验，这些任务要求智能体输出操作动作以完成目标任务；同时，我们也在两个用于评估 GUI 智能体知识的基准数据集——MMbench-GUI L1 (Wang et al., 2025) 和 GUI knowledge bench (Shi et al., 2025) 上进行了测试，二者均采用多项选择题（MCQs）和判断题（T/F）的评估形式。",
+        "**评估方法（Evaluation Method）。** 我们在 AITZ、AndroidControl 和 GUI-Odyssey 数据集上使用 GUI-CIDER 进行数据合成。基础模型选用 Qwen3-VL-4B-Instruct 和 Qwen3-VL-8B-Instruct (Bai et al., 2025)。在主要结果章节中，我们将使用 GUI-CIDER 对 Qwen3-VL-4B-Instruct 和 Qwen3-VL-8B-Instruct 进行中期训练后得到的模型分别记为 GUI-CIDER-4B 和 GUI-CIDER-8B。在 MMBench-GUI L1 和 GUI Knowledge Bench 上的评估，==我们使用全部合成数据的混合集进行中期训练==；而在 AITZ、AndroidControl 和 GUI-Odyssey 上的评估，则分别使用对应数据集所合成的数据进行中期训练。同时，我们采用 SFT 作为后训练的基线方法。",
+        "**评估指标（Metrics）。** 对于 AITZ、AndroidControl 和 GUI-Odyssey 数据集，我们报告动作类型准确率（type）、分步成功率（SR）以及任务成功率（TSR）。对于 MMbench-GUI L1 和 GUI Knowledge Bench，我们计算不同子集下多项选择题和判断题的准确率。"
+      ]
+    },
+    {
+      "heading": "5.2 主要结果 / Main Results",
+      "pageHint": 6,
+      "paragraphs": [
+        "AITZ、AndroidControl 和 GUI-Odyssey 数据集上的结果如表 2 所示，MMbench-GUI L1 上的结果如表 3 所示，GUI knowledge benchmark 上的结果如表 4 所示。",
+        "基于上述结果，我们得出以下发现：",
+        "| 模型 (Model) | Windows | MacOS | Linux | iOS | Android | Web | Overall |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| **简单难度 (Easy Level)** | | | | | | | |\n| GPT-4o | 62.47 | 67.89 | 62.38 | 58.52 | 56.41 | 58.51 | 60.16 |\n| Qwen-Max-VL | 69.05 | 72.51 | 69.91 | 70.82 | 63.09 | 69.46 | 68.15 |\n| Qwen2.5-VL-72B | 65.86 | 75.23 | 73.02 | 67.24 | 58.09 | 72.08 | 66.98 |\n| UI-TARS-72B-DPO | 41.59 | 28.52 | 35.16 | 31.08 | 52.25 | 35.33 | 40.18 |\n| InternVL3-72B | 74.67 | 78.72 | 79.16 | 83.57 | 80.10 | 81.18 | 79.15 |\n| GUI-CIDER-8B | 95.19 | 97.62 | 96.91 | 90.43 | 93.44 | 94.98 | 94.69 |\n| **中等难度 (Medium Level)** | | | | | | | |\n| GPT-4o | 56.33 | 63.13 | 59.70 | 54.06 | 57.69 | 54.98 | 57.24 |\n| Qwen-Max-VL | 63.40 | 73.85 | 66.90 | 68.02 | 63.66 | 64.59 | 65.44 |\n| Qwen2.5-VL-72B | 66.29 | 72.73 | 72.63 | 59.27 | 66.24 | 68.24 | 67.45 |\n| UI-TARS-72B-DPO | 38.83 | 41.60 | 37.14 | 41.72 | 54.74 | 31.55 | 41.77 |\n| InternVL3-72B | 71.46 | 78.58 | 79.88 | 78.43 | 81.36 | 78.67 | 77.89 |\n| GUI-CIDER-8B | 95.56 | 91.67 | 96.39 | 89.57 | 89.84 | 88.13 | 92.00 |\n| **困难难度 (Hard Level)** | | | | | | | |\n| GPT-4o | 60.69 | 60.38 | 52.42 | 45.27 | 50.93 | 50.83 | 53.49 |\n| Qwen-Max-VL | 66.64 | 67.59 | 65.80 | 60.23 | 58.78 | 65.34 | 63.69 |\n| Qwen2.5-VL-72B | 70.68 | 68.91 | 70.98 | 57.59 | 53.94 | 68.10 | 64.56 |\n| UI-TARS-72B-DPO | 31.48 | 35.87 | 24.19 | 36.33 | 58.13 | 19.94 | 35.78 |\n| InternVL3-72B | 75.08 | 77.44 | 76.19 | 70.37 | 75.73 | 78.11 | 75.70 |\n| GUI-CIDER-8B | 93.33 | 90.48 | 94.33 | 92.17 | 88.20 | 93.15 | 91.83 |",
+        "表 3：MMBench-GUI L1 基准测试结果。GUI-CIDER 提升了模型的 GUI 理解能力。尽管数据源并未涵盖 MMBench-GUI 中的所有平台，但所有平台上均观察到了性能提升。",
+        "(i) 如表 2 所示，中期训练在不同参数规模的模型上均能带来任务完成能力的增益。此外，当在中期训练之后再进行后训练时，GUI-CIDER 带来的收益依然显著。更有甚者，==一个 4B 规模的 GUI 智能体在经过 GUI-CIDER 中期训练和后训练后，其表现超越了 8B 规模的对应模型==，这表明对于 GUI 智能体而言，真正重要的或许并非参数规模的扩展，而是知识的扩展。",
+        "(ii) 如表 3 所示，GUI-CIDER-8B 显著优于各基线模型（在简单、中等和困难难度上的总体准确率分别达到 94.69、92.00 和 91.83），表明 GUI-CIDER 为 GUI 智能体的 GUI 内容理解能力带来了切实提升。",
+        "(iii) 如表 4 所示，总体而言，GUI-CIDER-8B 明显弥合了 GUI 任务中的知识鸿沟，==以 8B 的参数规模取得了接近 Claude-Sonnet-4.5 的表现（66.51 对比 66.53）==。此外，GUI-CIDER-8B 在 objective 子集（用于评估任务是否真正完成）上超越了所有更大规模的模型（例如 o3、Gemini-2.5-Pro），证明 GUI-CIDER 使 GUI 智能体具备了更深入的任务理解能力。",
+        "| 模型 (Model) | Interface Knowledge: state | Interface Knowledge: widget | Interface Knowledge: layout | Interaction Knowledge: effect | Interaction Knowledge: type | Interaction Knowledge: parameter | Procedure Knowledge: objective | Procedure Knowledge: workflow | Overall |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| O3 | 83.03 | 84.12 | 88.39 | 74.83 | 75.98 | 45.75 | 69.45 | 95.47 | 73.30 |\n| Gemini-2.5-Pro | 81.19 | 84.36 | 87.10 | 71.03 | 73.25 | 46.97 | 67.72 | 92.56 | 71.69 |\n| GPT-5-Chat | 78.90 | 84.12 | 88.39 | 71.55 | 71.55 | 43.85 | 68.98 | 91.26 | 70.97 |\n| Claude-Sonnet-4.5 | 74.77 | 81.52 | 82.58 | 49.83 | 70.19 | 43.33 | 70.30 | 91.56 | 66.53 |\n| Qwen3-VL-8B-Instruct | 66.97 | 76.30 | 79.35 | 60.86 | 63.54 | 45.06 | 71.02 | 78.96 | 65.23 |\n| Qwen2.5-VL-72B | 69.27 | 77.49 | 80.00 | 61.72 | 64.91 | 38.99 | 62.20 | 85.44 | 63.88 |\n| Doubao-V-Pro | 72.48 | 83.65 | 81.29 | 67.24 | 75.64 | 41.07 | 33.07 | 94.17 | 63.42 |\n| Claude-Sonnet-4 | 70.18 | 78.44 | 78.06 | 41.90 | 62.52 | 42.11 | 65.20 | 94.82 | 62.16 |\n| Qwen2.5-VL-7B | 53.21 | 67.77 | 60.00 | 51.72 | 50.60 | 39.34 | 16.22 | 48.87 | 45.16 |\n| UI-TARS-1.5-7B | 49.54 | 59.48 | 59.35 | 22.24 | 59.11 | 34.32 | 38.74 | 55.34 | 44.27 |\n| GUI-owl-7B | 60.09 | 64.93 | 63.23 | 21.55 | 55.37 | 36.05 | 21.26 | 39.81 | 40.74 |\n| GLM-4.5 | 49.54 | 48.10 | 53.55 | 27.07 | 17.55 | 35.53 | 28.98 | 91.91 | 38.10 |\n| GUI-CIDER-8B | 72.61 | 75.83 | 80.13 | 61.55 | 65.42 | 46.45 | 71.81 | 80.58 | 66.51 |",
+        "表 4：GUI 知识基准测试结果。GUI-CIDER-8B 的表现接近 Claude-Sonnet-4.5。"
+      ]
+    },
+    {
+      "heading": "6 进一步分析 / Further Analysis",
+      "pageHint": 7,
+      "paragraphs": [
+        "在本节中，我们首先对比分析已在 GUI 智能体领域接受过后训练的模型与通用模型在作为 GUI-CIDER 基础模型时的差异，随后开展消融实验。"
+      ]
+    },
+    {
+      "heading": "6.1 模型对比分析 / Model Comparison Analysis",
+      "pageHint": 7,
+      "paragraphs": [
+        "我们开展了一项分析，旨在验证已经在 GUI 智能体领域经历过后训练的 GUI 专用模型，是否还能通过中期训练重新获取新的世界知识。我们按照 GUI-CIDER 的流程，在 AITZ 数据集上使用 OS-Atlas-pro-7B 进行了实验，并报告了 GUI-CIDER 生成数据量以 20% 为增量逐步增加时的实验结果。",
+        "如图 3 所示，当使用通用模型 Qwen3-VL-8B-Instruct 作为基础模型时，随着纳入更多 GUI-CIDER 生成的数据，GUI 智能体的 SR 持续提升。相反，当使用 OS-Atlas-pro-7B 作为基础模型时，GUI 智能体的性能则持续下降。这是因为 OS-Atlas-pro-7B 已经在 GUI 智能体任务上经历了大量后训练，这在某种程度上已经破坏了其原有的语言表征能力，使得它难以通过中期训练来学习新的世界知识。因此，==在 GUI 智能体领域开展后训练之前，先行开展世界知识的中期训练，是一种更为合理的范式==。",
+        "图 3：通用模型与 GUI 专用模型作为中期训练基础模型的对比，表明在 GUI 智能体领域过度后训练的模型已不再适合通过中期训练获取世界知识。"
+      ]
+    },
+    {
+      "heading": "6.2 消融实验 / Ablation Study",
+      "pageHint": 8,
+      "paragraphs": [
+        "我们开展了一项消融实验，以探究 GUI-CIDER 中范例重选（exemplar reselection）阶段的必要性。具体而言，我们在 GUI-Odyssey 数据集上，对比了采用完整 GUI-CIDER 流程进行中期训练后的 SR 与移除范例重选阶段后的变体模型的 SR。如表 5 所示，==移除范例重选阶段会导致 SR 出现大幅下降==（Qwen3-VL-4B-Instruct 从 43.45 降至 41.06，Qwen3-VL-8B-Instruct 从 48.55 降至 42.34）。这是因为直接将大规模未经筛选的数据纳入中期训练会引入大量低质量和冗余样本。这类带有噪声的监督信号会误导 GUI 智能体，诱发走捷径（shortcut）或投机取巧（hacking）行为，最终损害模型的泛化能力和决策能力。",
+        "| 模型 (Model) | w/ Stage 2 | w/o Stage 2 |\n| :--- | :---: | :---: |\n| Qwen3-VL-4B-Instruct | 43.45 | 41.06 |\n| Qwen3-VL-8B-Instruct | 48.55 | 42.34 |",
+        "表 5：范例重选阶段的消融实验结果。"
+      ]
+    },
+    {
+      "heading": "7 结论 / Conclusion",
+      "pageHint": 8,
+      "paragraphs": [
+        "在本文中，我们提出了 GUI-CIDER，这是一个通过因果内化（causal internalization）和密度感知范例重选（density-aware exemplar reselection）将 GUI 世界知识内化到 GUI 智能体中的中期训练框架。GUI-CIDER 既不依赖昂贵的外部脚手架（external scaffolding），也不直接在原始轨迹上开展后训练，而是从 GUI 轨迹中合成静态规划知识与动态因果转移逻辑，随后利用留存函数（retention function）筛选出知识丰富且非冗余的范例。在三个任务完成基准和两个 GUI 知识基准上的实验表明，==GUI-CIDER 同时提升了 GUI 操作理解能力与下游任务成功率==。这些结果表明，知识扩展（knowledge scaling）是通往更强 GUI 智能体的一条极具潜力的路径。"
+      ]
+    },
+    {
+      "heading": "局限性 / Limitations",
+      "pageHint": 9,
+      "paragraphs": [
+        "受限于计算资源约束，GUI-CIDER 在中期训练阶段采用了 LoRA 而非全参数微调。此外，用于训练的模型参数规模范围为 4B 至 8B。未来工作将进一步探索全参数微调下的有效性，并将该方法扩展至更大规模的模型。"
+      ]
+    }
+  ]
+}

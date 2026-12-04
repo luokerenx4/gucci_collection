@@ -1,0 +1,233 @@
+{
+  "id": "2309.02669",
+  "titleZh": "基于离线受约束深度强化学习的营销预算分配",
+  "takeaways": [
+    "提出 ==AIM-mean/AIM-greedy==，将混合策略存储开销由线性降至常数（==≤m+2 个策略==）。",
+    "用 420 万真实样本实证营销长期效应：非活跃用户 ==7 日 DAU 相对增益达 82%==（1 日仅 32%）。",
+    "支付宝千万级用户线上 A/B 测实现 ==周均 DAU +0.6%、发券成本 -0.8%== 并全量上线。"
+  ],
+  "bodyPages": 9,
+  "fullText": true,
+  "sections": [
+    {
+      "heading": "标题与作者 / Title and Authors",
+      "pageHint": 1,
+      "paragraphs": [
+        "基于离线约束深度强化学习的营销预算分配（Marketing Budget Allocation with Offline Constrained Deep Reinforcement Learning）",
+        "作者：Tianchi Cai ∗†（蚂蚁集团，中国杭州）、Jiyan Jiang ∗（清华大学，中国北京）、Wenpeng Zhang（蚂蚁集团，中国北京）、Shiji Zhou（清华大学，中国北京）、Xierui Song（蚂蚁集团，中国杭州）、Li Yu（蚂蚁集团，中国杭州）、Lihong Gu（蚂蚁集团，中国杭州）、Xiaodong Zeng（蚂蚁集团，中国杭州）、Jinjie Gu（蚂蚁集团，中国杭州）、Guannan Zhang（蚂蚁集团，中国杭州）",
+        "∗ 共同第一作者。† 通讯作者：<tianchi.ctc@antgroup.com>"
+      ]
+    },
+    {
+      "heading": "摘要 / ABSTRACT",
+      "pageHint": 1,
+      "paragraphs": [
+        "本文研究在线营销活动中利用预先收集的离线数据进行预算分配的问题。我们首先探讨了在离线设定下优化营销预算分配决策所面临的长期效应问题。为克服这一挑战，我们提出了一种==基于混合策略的博弈论离线价值强化学习新方法==。该方法将以往方法中需要存储无穷多个策略的需求缩减为仅需存储常数个策略，从而实现了近乎最优的策略效率，使其具备实用性并十分契合工业界应用需求。我们进一步证明，该方法能够保证收敛至最优策略，这是此前用于营销预算分配的基于价值的强化学习方法所无法实现的。我们在覆盖数千万用户且预算超过十亿规模的大型营销活动上开展了实验，实验结果验证了上述理论结论，并表明所提方法显著优于多种基线方法。目前，该方法已成功部署并承接了该营销活动的全部线上流量。"
+      ]
+    },
+    {
+      "heading": "CCS 概念与关键词 / CCS CONCEPTS & KEYWORDS",
+      "pageHint": 1,
+      "paragraphs": [
+        "CCS 概念（CCS CONCEPTS）：计算方法学 → 序贯决策（Computing methodologies → Sequential decision making）。",
+        "关键词（KEYWORDS）：离线约束深度强化学习（Offline constrained deep RL），营销预算分配（Marketing budget allocation）。"
+      ]
+    },
+    {
+      "heading": "1 引言 / INTRODUCTION",
+      "pageHint": 1,
+      "paragraphs": [
+        "在线营销活动在用户拉新与留存中发挥着至关重要的作用。例如，如图 1 所示，电子商务和数字支付公司经常通过发放现金券来刺激消费或推广新的支付工具 [23, 36, 39]。这类活动的核心问题在于如何在满足特定预算约束的前提下，合理分配预算以激励期望的用户行为。随着在线营销活动规模的不断扩大，预算分配问题吸引了大量研究关注。",
+        "营销活动的效果通常通过与用户日活跃度相关的指标来衡量，例如平均日活跃用户数（Daily Active Users, DAU），即给定时间窗口（如一周）内的 DAU 均值。由于这类指标难以直接优化，传统方法通常采用用户的即时响应（如优惠券核销率 [36]）作为代理指标。这类方法通常采用两阶段框架 [5, 8, 19, 35, 39]：首先构建响应模型，用以估计用户对不同激励措施的即时响应 [8, 23]；随后求解一个带约束的优化问题来完成预算分配 [5, 40]。尽管该框架具有良好的可扩展性，但它==未能将营销活动的长期效应纳入考量==。例如，新用户在多次参与营销活动后可能会养成期望的支付习惯，而这种变化无法通过仅利用即时信号的响应模型来建模。",
+        "凭借刻画长期效应的能力，强化学习（Reinforcement Learning, RL）已被引入营销预算分配场景中。例如，航空公司长期以来一直采用小规模 RL 来优化其常旅客计划 [17]。随着近年来约束 RL（constrained RL）的发展 [10, 20, 26, 29]，研究者提出了多种约束策略优化方法，通过在满足预设预算约束的同时与营销活动的用户响应模拟器进行交互，来优化预算分配策略 [11, 33]。",
+        "然而，在工业场景中，构建精确的模拟器通常极为困难 [9, 28]。为了摆脱对模拟器的依赖，研究者提出了多种离线基于价值的方法（Q-learning），这类方法仅依靠离线数据集即可进行学习。Xiao 等人 [34] 提出了该研究方向中最具代表性的方法之一，通过对 Q 值函数施加约束不满足度惩罚来求解。尽管该方法在实际应用中效果显著，但==缺乏理论保证，且可能无法收敛到最优策略==。为了确保基于价值的方法能够收敛，人们很自然地会考虑近期……",
+        "图 1：在一次在线营销活动中，通过发放现金券来推广一款数字支付应用。用户每天可以使用一张现金券，营销活动的效果通过该周期内的平均 DAU 来衡量。",
+        "……提出了利用混合策略（mixed policies）的博弈论方法 [7, 18, 24, 38]。混合策略可以被视为多个独立策略上的一个分布。在每个回合（episode）开始时，会从这些策略中随机选取单个独立策略来生成整个回合的决策。研究表明，随着训练步数趋于无穷，混合策略包含（近乎）无穷多个独立策略，此类方法能够实现收敛。然而，在这些混合策略方法中，==需要存储的独立策略数量呈线性增长==，这使得它们难以部署在工业级营销场景中——在这些场景里，每个独立策略都由一个大规模神经网络作为函数逼近器来表示。",
+        "在本文中，鉴于短期决策无法捕捉营销活动的长期效应，我们将营销预算分配问题建模为一个离线约束深度强化学习（offline constrained deep RL）问题，并随后采用基于价值的博弈论混合策略方法来求解该问题。为解决先前混合策略方法 [18, 24, 38] 中存储全部历史独立策略所导致的极高内存开销问题，我们提出将任意混合策略表示为一组有限策略的凸组合，称之为仿射独立混合策略（Affinely Independent Mixed，简称 AIM 策略）。这些 AIM 策略构成了由各策略的度量指标（即奖励与预算约束）所张成的仿射空间的一组基。因此，该方法有效地==将需存储的独立策略数量减少至常数级（即在包含 $m$ 个约束的设定下最多为 $m + 2$ 个）==。我们进一步设计了两种在学习过程中确定 AIM 策略及其权重的方法，即 AIM-mean 和 AIM-greedy。具体而言，AIM-mean 能够复现原有的混合策略方法 [18, 24, 38]，并以常数级内存开销收敛至最优策略；AIM-greedy 则类比于采用单一策略的启发式方法 [18, 34]，在实验中优于先前方法，更适用于实际业务场景。在真实在线营销场景中的实验验证了我们的分析，并展现出卓越的实证性能。",
+        "本文的贡献总结如下：(i) 利用从真实在线营销活动中收集的数据，我们揭示了传统两阶段方法无法刻画的营销活动长期效应。为此，我们将该任务重新建模为离线约束深度强化学习问题。(ii) 为降低混合策略方法的内存开销，我们提出了两种与模型无关的方法，即 AIM-mean 和 AIM-greedy，有效将存储的独立策略数量降至常数级。我们的方法是解决混合策略方法内存消耗关键瓶颈的通用方案。(iii) 实验结果证明了所提方法的优越性能和策略效率，该方法已==成功部署于覆盖数千万用户且营销预算超过十亿的大规模在线营销活动中==。"
+      ]
+    },
+    {
+      "heading": "2 相关工作 / Related Work",
+      "pageHint": 2,
+      "paragraphs": [
+        "本节回顾营销预算分配领域的既有研究工作。",
+        "经典方法。许多经典方法采用两步式框架 [5, 8, 19, 23, 35, 36, 39]，即响应预测步骤和决策制定步骤。响应预测模型包括 DNN [8, 39] 或 GNN [23, 36]，而决策制定步骤可采用对偶方法 [40]、线性规划 [8, 36]、二分法 [39] 或基于控制的方法 [35]。==这些方法仅优化即时奖励，无法捕捉长期效应==。",
+        "约束强化学习。约束马尔可夫决策过程（Constrained Markov Decision Process, CMDP）[6] 是刻画长期效应的常用框架。当问题规模较小时，CMDP 可直接通过动态规划 [17] 或线性规划 [6] 求解。在用户状态转移极难建模的大规模工业场景中 [9]，许多方法通过直接与环境交互来学习最优策略，而非对整个环境动力学进行建模。尽管诸如 CPO [3] 和 RCPO [31] 等基于策略的方法在特定任务上取得了成功，但基于策略的方法极少被工业级应用所采纳 [4]。这是因为工业应用中极其庞大的用户与物品空间会导致从离线数据集学习时出现方差大、样本效率低的问题 [43]，因此基于价值或 Actor-Critic 的方法更为常用 [9]。然而，已有研究表明直接应用这些方法可能无法收敛 [2, 6]。尽管混合策略方法 [7, 18, 24, 38] 被证明可以收敛至最优策略，但传统上==它们需要存储所有历史策略，因此内存开销与训练步数呈线性关系==，这在大规模场景下代价高昂到难以承受。"
+      ]
+    },
+    {
+      "heading": "3 营销预算分配中的长期效应 / Long-Term Effect in Marketing Budget Allocation",
+      "pageHint": 2,
+      "paragraphs": [
+        "在在线营销活动中，核心问题是在满足特定预算约束的同时，合理分配预算以激励期望的用户行为。一项营销活动的有效性……",
+        "活动通常通过不同时间窗口下的平均 DAU 来衡量。",
+        "作为一个示例，我们在此讨论一个典型的营销预算分配场景，该活动由支付宝（Alipay）于 2020 年第四季度至 2021 年第二季度开展，旨在提升其数字支付应用的市场份额。在活动期间，数千万用户参与其中，==发放并核销了价值超过十亿元人民币的现金券==。如图 1 所示，平台向用户发放现金券，用户在使用该应用支付时每天可核销一张现金券，并获得供次日使用的另一张现金券。现金券用于激励用户尝试使用数字支付应用，期望用户能够体验到便利并养成新的支付习惯。该活动的成效通过进行数字支付的周均 DAU 来衡量。略微滥用一下符号记法，在用户层面上讨论时，我们使用“平均 DAU”指代用户进行支付的天数，所有用户的该指标之和即为应用的平均 DAU。",
+        "传统方法将上述长期（即一周）决策问题简化为针对短期指标的优化任务 [8, 23, 36]。这些方法首先估计不同现金券面额下的一些短期指标，例如现金券核销率或用户次日的 DAU，然后执行优化任务来进行预算分配 [5, 40]。在下文中，通过对真实数据的细致考察，我们表明上述方法实际上过度简化了营销预算分配任务，==忽视了重要的长期效应==。",
+        "我们首先验证在营销预算分配任务中，用短期指标替代长期指标的简化做法是否合理。我们采用随机预算分配策略收集了一个包含 420 万条样本的数据集（数据收集将在第 6.1 节中讨论）。在平均预算水平附近，我们随机向用户分配不同金额的现金券，并收集用户在 1 天、3 天和 7 天时间窗口内的 DAU 指标。",
+        "在给定固定预算的情况下，最优预算分配方案取决于 DAU 指标相对于现金券面额变化的敏感度 [23, 36, 40]。为简化分析，我们将现金券面额设为 1 元或 3 元，并衡量相应用户 DAU 的差异。按照营销预算分配中的常见做法 [17]，我们根据用户的历史 DAU 将所有用户划分为活跃组与不活跃组，并分别考察他们的行为。直观上，分配给某一组用户的最优预算应与其 DAU 变化量近似成正比 [36]。随后我们比较了向每位用户分配这笔额外预算后的 DAU 变化。如表 1 所示，结果显示，在 1 天窗口期内，额外的 2 元预算对不活跃用户产生了 32% 的额外提升效果；然而，==在 7 天后这一差距扩大到更为显著的 82%==。这表明，如果我们仅考虑短期指标，很可能会严重低估向不活跃用户分配更多预算的潜在收益，从而导致非最优策略。"
+      ]
+    },
+    {
+      "heading": "4 基于离线约束强化学习的营销预算分配 / OFFLINE CONSTRAINED RL FOR MARKETING BUDGET ALLOCATION",
+      "pageHint": 3,
+      "paragraphs": [
+        "在本节中，我们将营销预算分配问题形式化为离线约束强化学习（offline constrained RL）任务，并回顾用于求解该任务的混合策略方法 [18, 24]。",
+        "表 1：不同用户群体与时间窗口下将现金券从 1 元增加到 3 元带来的 DAU 提升。\n\n| 统计窗口的 DAU 变化 | 不活跃用户 | 活跃用户 | 差异（不活跃/活跃 - 1） |\n| :--- | :---: | :---: | :---: |\n| 1 天 | +0.15 | +0.11 | 32% |\n| 3 天 | +0.54 | +0.31 | 72% |\n| 7 天 | +1.24 | +0.68 | 82% |"
+      ]
+    },
+    {
+      "heading": "4.1 问题定义 / Problem Formulation",
+      "pageHint": 3,
+      "paragraphs": [
+        "研究约束强化学习的一个成熟框架是约束马尔可夫决策过程（Constrained Markov decision process, CMDP）[6]，它可由一个五元组 $\\{\\mathcal{S}, \\mathcal{A}, P, r, \\boldsymbol{c}\\}$ 来刻画。在无限时间跨度下，在每个时刻 $t = 1, 2, \\dots$，智能体从状态空间中观测到一个状态 $s_t \\in \\mathcal{S}$，并从动作空间中选择一个动作 $a_t \\in \\mathcal{A}$。给定当前状态和所选动作，下一时刻的状态以概率 $P(s_{t+1} \\mid s_t, a_t)$ 转移至状态 $s_{t+1} \\in \\mathcal{S}$，同时智能体获得一个即时奖励 $r_t \\in \\mathbb{R}$。特别地，对于营销预算分配问题，相应的动作 $a_t$ 会消耗限制资源使用的有限预算。因此，我们假设动作 $a_t$ 会产生一个 $m$ 维即时成本 $\\boldsymbol{c}_t \\in \\mathbb{R}^m$，其中 $m$ 为约束的数量。决策依据策略 $\\pi$ 做出。在每个状态下，策略是动作空间上的一个分布。",
+        "在下文中，我们考虑两类策略。确定性策略为任意状态确定性地选择单个动作，可由映射 $\\pi : \\mathcal{S} \\mapsto \\mathcal{A}$ 表示。所有确定性策略的集合记为 $\\Pi$。为了改善基于价值的方法的收敛性，考虑==混合确定性策略 $\\Delta(\\Pi)$== [7, 18, 24, 38] 是很有帮助的，其中 $\\mu \\in \\Delta(\\Pi)$ 是 $\\Pi$ 上的一个分布。为执行策略 $\\mu \\in \\Delta(\\Pi)$，我们首先按照 $\\pi \\sim \\mu$ 采样选取一个策略 $\\pi \\in \\Pi$，然后在整个回合（episode）中执行 $\\pi$。",
+        "对于任意折扣因子 $\\gamma \\in [0, 1)$ 和任意策略 $\\pi \\in \\Delta(\\Pi)$，折扣奖励期望 $J_r(\\pi)$ 与折扣成本期望 $J_{\\boldsymbol{c}}(\\pi)$ 定义为\n$$J_r(\\pi) := \\mathbb{E}\\left[\\sum_{t=1}^{\\infty} \\gamma^{t-1} r_t\\right], \\quad J_{\\boldsymbol{c}}(\\pi) := \\mathbb{E}\\left[\\sum_{t=1}^{\\infty} \\gamma^{t-1} \\boldsymbol{c}_t\\right],$$\n其中期望是针对随机过程取的。为简化记号，我们将策略的度量向量（measurement vector）定义为包含折扣奖励期望 $J_r(\\pi)$ 与折扣成本期望 $J_{\\boldsymbol{c}}(\\pi)$ 的 $(m+1)$ 维向量，\n$$\\boldsymbol{x}(\\pi) := [J_r(\\pi), J_{\\boldsymbol{c}}(\\pi)] \\quad (\\text{度量向量})。$$",
+        "在离线约束强化学习中，我们拥有一个预先收集的数据集 $D := \\{(s_i, a_i, s'_i, r_i, \\boldsymbol{c}_i)\\}_{i=1}^n$，其中包含由（可能多个）行为策略（统记为 $\\pi_B$）生成的转移样本。离线约束强化学习的目标是寻找一个最优策略，记为 $\\mu^*$，使其==在满足约束条件下最大化奖励==\n$$\\max_{\\mu \\in \\Delta(\\Pi)} J_r(\\mu) \\quad \\text{subject to} \\quad J_{\\boldsymbol{c}}(\\mu) \\preceq \\tau \\quad (1)$$\n其中 $\\tau \\in \\mathbb{R}^m$ 为已知常数向量。对于最优策略 $\\mu^*$，$J_r(\\mu^*)$ 称为该问题的最优值。为简化讨论，对于任何不满足约束的策略 $\\mu$，令 $J_r(\\mu) := -\\infty$。",
+        "在没有约束的情况下，从预先收集的数据集中学习最优策略是一个已得到充分研究的问题。针对此类问题，许多有效方法依赖 Q-learning 以离策略（off-policy）的方式进行学习",
+        "算法 1：原始混合策略方法（Algorithm 1 Original mixed policy method）\\n输入：无遗憾在线学习算法 $\\\\text{Learner}(\\\\cdot)$；输出策略的离线强化学习算法 $\\\\text{Best\\\\_response}(\\\\boldsymbol{\\\\lambda}_t)$\\n初始化：$\\\\boldsymbol{\\\\lambda}_0 \\\\in \\\\mathbb{R}_+^m$，$\\\\pi_0 \\\\in \\\\Pi$。\\n1: for $t = 1, 2, \\\\dots, T$ do\\n2: $\\\\quad \\\\boldsymbol{\\\\lambda}_t \\\\leftarrow \\\\text{Learner}(L(\\\\pi_0, \\\\cdot), \\\\dots, L(\\\\pi_{t-1}, \\\\cdot))$\\n3: $\\\\quad \\\\pi_t \\\\leftarrow \\\\text{Best\\\\_response}(\\\\boldsymbol{\\\\lambda}_t)$\\n4: $\\\\quad \\\\mu \\\\leftarrow \\\\{\\\\pi_i \\\\mid i = 1, 2, \\\\dots, t,\\\\, \\\\mu(\\\\pi_i) = 1/t\\\\}$ // 以均匀随机方式执行 $\\\\pi_1, \\\\dots, \\\\pi_t$ 的混合策略\\n5: end for\\n6: return $(\\\\mu, \\\\hat{\\\\boldsymbol{\\\\lambda}})$：$\\\\boldsymbol{x}(\\\\mu) = \\\\frac{1}{T}\\\\sum_{t=1}^T \\\\boldsymbol{x}(\\\\pi_t)$，$\\\\hat{\\\\boldsymbol{\\\\lambda}} = \\\\frac{1}{T}\\\\sum_{t=1}^T \\\\boldsymbol{\\\\lambda}_t$",
+        "……并高效地找到最优确定性策略 [30]。然而，与无约束情形不同，==对于带约束强化学习而言，最优策略可能全都不属于确定性策略==。我们通过以下示例来说明这一点。",
+        "示例 1（Example 1）：考虑一个具有单一状态和两个动作的 CMDP，其中第一个动作的奖励 $r = 0$、成本 $c = 0$，第二个动作的奖励 $r = 1$、成本 $c = 1$。只要执行任一动作，过程即终止。对于任意 $\\\\tau \\\\in (0, 1)$，要在满足 $J_c \\\\le \\\\tau$ 的约束下最大化奖励，就必须在两个动作之间进行随机化选择，并以概率 $\\\\tau$ 选择第二个动作。在此情形下，最优策略存在但并非确定性策略。",
+        "因此，为求解离线带约束强化学习问题，==通常考虑采用混合确定性策略==。"
+      ]
+    },
+    {
+      "heading": "4.2 松弛为无约束问题 / Relax to an Unconstrained Problem",
+      "pageHint": 4,
+      "paragraphs": [
+        "下面我们证明，离线带约束强化学习问题 (1) 可以重构为一个均衡问题 (2)，随后便可利用在线学习技术加以求解。",
+        "我们首先将约束问题 (1) 松弛为一个等价的无约束优化问题，其中值函数会受到约束违背量的惩罚。通过引入拉格朗日乘子 $\\\\boldsymbol{\\\\lambda} \\\\in \\\\mathbb{R}_+^m$，我们构造拉格朗日函数：\\n$$L(\\\\mu, \\\\boldsymbol{\\\\lambda}) := J_r(\\\\mu) - \\\\boldsymbol{\\\\lambda}^T (J_{\\\\boldsymbol{c}}(\\\\mu) - \\\\boldsymbol{\\\\tau}) .$$\\n我们证明，==求解原约束问题 (1) 的最优值等价于求解该无约束问题的均衡点或鞍点==：\\n$$\\\\max_{\\\\mu \\\\in \\\\Delta(\\\\Pi)} \\\\min_{\\\\boldsymbol{\\\\lambda} \\\\in \\\\mathbb{R}_+^m} L(\\\\mu, \\\\boldsymbol{\\\\lambda}) . \\\\quad (2)$$",
+        "依据标准的拉格朗日论证，对于任意违背某些约束的 $\\\\mu \\\\in \\\\Delta(\\\\Pi)$，只需将 $\\\\boldsymbol{\\\\lambda}$ 对应的维度设为 $\\\\infty$、其余维度设为 $0$，即可使 $L(\\\\mu, \\\\boldsymbol{\\\\lambda}) = -\\\\infty$。另一方面，对于任意可行策略 $\\\\mu$，由于 $J_{\\\\boldsymbol{c}}(\\\\mu) - \\\\tau$ 中的所有元素均为非正值，内层极小化在 $\\\\boldsymbol{\\\\lambda} = 0$ 时取得。随后的外层极大化则由能够最大化折扣奖励 $J_r(\\\\mu)$ 的特定可行策略实现。由此，我们得出约束任务 (1) 与无约束任务 (2) 之间等价的结论。"
+      ]
+    },
+    {
+      "heading": "4.3 在线学习技术 / Online Learning Techniques",
+      "pageHint": 4,
+      "paragraphs": [
+        "接着，我们从博弈论视角出发，利用在线学习来求解均衡寻找问题 (2)。从博弈论的角度来看，均衡寻找问题 (2) 可以视为一个二人零和博弈。其中 $\\\\mu$ 参与者与 $\\\\boldsymbol{\\\\lambda}$ 参与者相互博弈，$L(\\\\mu, \\\\boldsymbol{\\\\lambda})$ 既是 $\\\\mu$ 参与者获得的效用，也是 $\\\\boldsymbol{\\\\lambda}$ 参与者承受的损失。==该博弈的均衡可通过 [12] 中的通用技术求解，即让一个无遗憾在线学习算法与一个最优响应学习器反复博弈==。",
+        "我们简要回顾一下在线学习框架，其核心思想在于无遗憾学习器（no-regret learners）的存在性 [27]。对于做出一系列决策的学习器而言，无遗憾性质意味着当前学习算法的累积损失以亚线性速率收敛于事后最优的固定策略。也就是说，在做出 $T$ 次决策后，\\n$$\\\\text{Regret}_T := \\\\sum_{t=1}^T L(\\\\mu_t, \\\\boldsymbol{\\\\lambda}_t) - \\\\min_{\\\\boldsymbol{\\\\lambda} \\\\in \\\\mathbb{R}_+^m} \\\\sum_{t=1}^T L(\\\\mu_t, \\\\boldsymbol{\\\\lambda}) = o(T)$$\\n其中 $\\\\boldsymbol{\\\\lambda}_t = \\\\text{Learner}(L(\\\\mu_1, \\\\cdot), \\\\dots, L(\\\\mu_{t-1}, \\\\cdot))$ 是由在线学习算法根据此前所有回合的损失函数生成的。我们也考虑具有先知能力（prescient）的学习器，即能够在获知截至并包含时刻 $t$ 的损失函数 $L(\\\\mu_t, \\\\cdot)$ 的情况下选择 $\\\\boldsymbol{\\\\lambda}_t$。",
+        "在先知设定下，或许最直接的策略就是针对当前损失函数直接选择最优解。最优响应策略假定已知对手的出招，并直接针对当前损失函数最大化效用。对于 $\\\\mu$ 参与者而言，这可以定义为\\n$$\\\\text{Best\\\\_response}(\\\\boldsymbol{\\\\lambda}_t) := \\\\arg\\\\max_{\\\\mu \\\\in \\\\Delta(\\\\Pi)} L(\\\\cdot, \\\\boldsymbol{\\\\lambda}_t)$$",
+        "在线梯度下降（Online Gradient Descent, OGD）[42] 是一种典型的在线学习算法，其定义如下：\\n$$\\\\boldsymbol{\\\\lambda}_{t+1} = \\\\text{OGD}(\\\\boldsymbol{\\\\lambda}_t, L) := \\\\max(0, \\\\boldsymbol{\\\\lambda}_t - \\\\eta_t \\\\nabla L) . \\\\quad (3)$$\\n通过设置合适的学习率，该算法具有无遗憾性质。通常，学习率可自适应地设置为 $\\\\eta_t := 1/\\\\sqrt{t}$，==此时其遗憾界为 $O(1/\\\\sqrt{T})$ [42]==。"
+      ]
+    },
+    {
+      "heading": "4.4 求解无约束问题 / Solve the Unconstrained Problem",
+      "pageHint": 4,
+      "paragraphs": [
+        "Freund 和 Schapire [12] 提出用于求解均衡寻找问题的方法可概括为算法 1，其中的 $\\\\text{Learner}$ 例如可以是式 (3) 所定义的 OGD。如下述命题所示，参与者决策的均值将收敛至均衡点。",
+        "命题 4.1（Proposition 4.1）：对于算法 1，设 $\\\\text{Regret}_T$ 为 $\\\\boldsymbol{\\\\lambda}$ 参与者所使用在线学习算法的遗憾值，则在经过 $T$ 轮迭代后，==算法 1 返回的 $(\\\\mu, \\\\hat{\\\\boldsymbol{\\\\lambda}})$ 满足对偶间隙上界==：\\n$$\\\\max_{\\\\mu \\\\in \\\\Delta(\\\\Pi)} L(\\\\mu, \\\\hat{\\\\boldsymbol{\\\\lambda}}) - \\\\min_{\\\\boldsymbol{\\\\lambda} \\\\in \\\\mathbb{R}_+^m} L(\\\\mu, \\\\boldsymbol{\\\\lambda}) \\\\le \\\\frac{\\\\text{Regret}_T}{T} \\\\quad (4)$$",
+        "证明：对于任意给定的 $\\\\hat{\\\\boldsymbol{\\\\lambda}}$，最大化 $L(\\\\cdot, \\\\hat{\\\\boldsymbol{\\\\lambda}})$ 等价于一个常规的无约束强化学习问题，其中每一步都给定惩罚奖励 $r' := r - \\\\boldsymbol{\\\\lambda}^T (\\\\boldsymbol{c} - \\\\tau)$。因此，最大化 $r'$ 的确定性策略同样最大化 $L(\\\\cdot, \\\\hat{\\\\boldsymbol{\\\\lambda}})$，从而有\\n$$\\\\max_{\\\\mu \\\\in \\\\Delta(\\\\Pi)} L(\\\\mu, \\\\hat{\\\\boldsymbol{\\\\lambda}}) = \\\\max_{\\\\pi \\\\in \\\\Pi} L(\\\\pi, \\\\hat{\\\\boldsymbol{\\\\lambda}}) .$$\\n==需要注意的是，这一点对于确保输出确定性策略的强化学习算法的收敛性至关重要==。由于 $L(\\\\cdot, \\\\boldsymbol{\\\\lambda})$ 关于 $\\\\boldsymbol{\\\\lambda}$ 是线性的，且 $\\\\pi_t$……",
+        "均为 $\\text{Best\\_response}(\\boldsymbol{\\lambda}_t)$ 策略，因此：\n$$\\max_{\\pi \\in \\Pi} L(\\pi, \\hat{\\boldsymbol{\\lambda}}) = \\max_{\\pi \\in \\Pi} \\frac{1}{T} \\sum_{t=1}^{T} L(\\pi, \\boldsymbol{\\lambda}_t) \\le \\frac{1}{T} \\sum_{t=1}^{T} L(\\pi_t, \\boldsymbol{\\lambda}_t)$$\n随后由 $\\text{Regret}_T$ 的定义即可得出该结论。$\\square$",
+        "在实际运行 Algorithm 1 时，$\\hat{\\boldsymbol{\\lambda}}$ 可以很方便地作为向量就地维护，并在每轮通过 $\\hat{\\boldsymbol{\\lambda}} = \\hat{\\boldsymbol{\\lambda}} \\cdot (t - 1) / t + \\boldsymbol{\\lambda}_t / t$ 进行更新。然而，在我们所处的通常以深度神经网络作为函数逼近器的场景下，维护混合策略 $\\mu$ 要困难得多。由于神经网络是非线性的，为了恢复该混合策略，必须存储所有个体策略 $\\{\\pi_1, \\dots, \\pi_T\\}$ 的参数。考虑到神经网络的规模可能相当庞大，其内存开销会高到令人望而却步。",
+        "为克服这一问题，我们在下一节中提出一种新颖的==仿射独立混合（Affinely Independent Mixed, AIM）策略==概念，它仅基于常数个个体策略即可重构任意混合策略，从而成功将混合策略方法的内存开销降低至常数级。"
+      ]
+    },
+    {
+      "heading": "5 基于 AIM 的方法 / AIM-BASED METHODS",
+      "pageHint": 5,
+      "paragraphs": [
+        "在本节中，我们首先提出 AIM 策略的概念，该策略可通过从度量空间中彼此仿射独立的个体策略集合中进行随机采样来恢复。接着，我们提出 ==AIM-mean 方法，将 Algorithm 1 中的混合策略等价转换为 AIM 策略==，从而在整个训练过程中仅维护常数数量的个体策略，同时仍能保证收敛性。最后，我们通过剔除 AIM-mean 中表现欠佳的个体策略，提出了一种名为 AIM-greedy 的变体，该变体在实验上优于采用任意单一策略的启发式方法 [18, 34]，且更便于实际应用。",
+        "值得注意的是，尽管我们的 AIM 方法源于营销预算分配问题，但它实际上适用于大量采用混合策略的深度强化学习场景 [38]，例如学徒学习（apprenticeship learning）[1, 37] 和纯探索（pure exploration）[16]。我们的 AIM 方法是一种通用方法，从根本上解决了混合策略方法中需要存储所有历史策略的难题，同样可以应用于上述深度强化学习任务中。"
+      ]
+    },
+    {
+      "heading": "5.1 仿射独立混合策略 / Affinely Independent Mixed (AIM) Policy",
+      "pageHint": 5,
+      "paragraphs": [
+        "我们首先介绍关于混合策略的一些记号与定义。对于任意混合策略 $\\mu \\in \\Delta(\\Pi)$，我们定义其活跃策略集 $S_p(\\mu)$ 为在 $\\mu$ 中具有非零概率的所有确定性策略的集合，即（注：此处我们略微滥用记号 $\\mu(\\pi) \\in [0, 1]$，用于表示任意确定性策略 $\\pi \\in \\Pi$ 在混合策略 $\\mu$ 中的概率）：\n$$S_p(\\mu) := \\{\\pi \\mid \\pi \\in \\Pi, \\mu(\\pi) > 0\\}.$$\n同时，我们定义其活跃度量集 $S_{\\boldsymbol{x}}(\\mu)$ 为所有这些活跃策略的度量向量所构成的集合，即：\n$$S_{\\boldsymbol{x}}(\\mu) := \\{\\boldsymbol{x}(\\pi) \\mid \\pi \\in S_p(\\mu)\\}.$$",
+        "回顾 $\\mu$ 的度量向量由下式给出：\n$$\\boldsymbol{x}(\\mu) = \\mathbb{E}_{\\pi \\sim \\mu}[\\boldsymbol{x}(\\pi)] = \\sum_{\\pi \\in \\Pi} \\boldsymbol{x}(\\pi)\\mu(\\pi),$$\n假设活跃策略集是有限的，即 $S_p(\\mu) = \\{\\pi_1, \\dots, \\pi_k\\}$，则我们等价地有：\n$$\\boldsymbol{x}(\\mu) = [\\boldsymbol{x}(\\pi_1), \\dots, \\boldsymbol{x}(\\pi_k)] \\begin{bmatrix} \\mu(\\pi_1) \\\\ \\vdots \\\\ \\mu(\\pi_k) \\end{bmatrix},$$\n它是其活跃度量集 $S_{\\boldsymbol{x}}(\\mu)$ 中活跃度量向量 $\\boldsymbol{x}(\\pi_1), \\dots, \\boldsymbol{x}(\\pi_k)$ 的一个凸组合。",
+        "若 $\\mu$ 的活跃度量向量彼此仿射独立，则称 $\\mu$ 为 ==AIM 策略==。直观而言，AIM 策略刻画了一类具有相对较小活跃策略集的混合策略族。具体来说，如果某个混合策略 $\\mu' \\in \\Delta(\\Pi)$ 不是 AIM 策略，即 $S_{\\boldsymbol{x}}(\\mu')$ 中的元素仿射相关，我们可以从中挑选出若干个仿射独立的元素，使得 $\\boldsymbol{x}(\\mu')$ 位于这些元素的凸包内。在此情况下，通过相应地调整混合权重，即可用更小的活跃策略集来恢复混合策略 $\\mu'$。",
+        "为形式化上述归约过程，注意到对于 AIM 策略 $\\mu$，其活跃度量向量彼此仿射独立，并在 $\\mathbb{R}^{m+1}$ 中构成一个单纯形（simplex）。对于度量向量 $\\boldsymbol{x}(\\mu')$ 位于仿射包 $\\text{aff}(S_{\\boldsymbol{x}}(\\mu))$ 内的任意策略 $\\mu'$，其重心坐标 $\\boldsymbol{\\alpha} \\in \\mathbb{R}^k$ 可通过如下方程求解：\n$$\\boldsymbol{x}(\\mu') = [\\boldsymbol{x}(\\pi_1) \\dots \\boldsymbol{x}(\\pi_k)] \\boldsymbol{\\alpha}, \\quad \\text{s.t.} \\quad \\sum_i \\alpha_i = 1. \\quad (5)$$\n如果对任意 $i$ 均有 $\\alpha_i \\ge 0$，则 $\\boldsymbol{x}(\\mu')$ 位于凸包 $\\text{conv}(S_{\\boldsymbol{x}}(\\mu))$ 内部。此时，我们只需以概率 $\\alpha_i$ 随机选取策略 $\\pi_i \\in S_p(\\mu)$，即可实现与 $\\mu'$ 相同的度量向量 $\\boldsymbol{x}(\\mu')$。通过这种方式，我们仅需存储 $S_p(\\mu)$ 中的策略，其规模可能小于 $S_p(\\mu')$。",
+        "综上所述，任意混合策略均可通过在度量空间 $\\mathbb{R}^{m+1}$ 中彼此仿射独立的若干个确定性策略上按适当权重随机采样来等价实现。由于 $\\mathbb{R}^{m+1}$ 是任意 $m + 2$ 个仿射独立向量的仿射张成，直观上==我们可以将需要存储的个体策略数量减少至最多 $m + 2$ 个==。下面，我们设计两种实现 AIM 策略的算法。"
+      ]
+    },
+    {
+      "heading": "5.2 AIM-mean 算法 / AIM-mean Algorithm",
+      "pageHint": 5,
+      "paragraphs": [
+        "我们首先提出 AIM-mean（Algorithm 2），它通过 AIM 策略来实现原有的混合策略方法（Algorithm 1）。在每一轮 $t$，AIM-mean 输出一个 AIM 策略，其度量向量等于所有历史策略的平均度量，即：\n$$\\boldsymbol{x}(\\mu_t) = \\frac{1}{t} \\sum_{i=1}^{t} \\boldsymbol{x}(\\pi_i).$$\n因此，==AIM-mean 的演化过程与原方法完全一致==，这在确保收敛至最优策略的同时，最多只需存储 $m + 2$ 个个体策略。",
+        "AIM-mean 的核心步骤在于维护输出混合策略的活跃策略集，下面我们将对此进行详细阐述。在每一轮 $t$ 开始时，该算法接收一个",
+        "**算法 2 AIM-mean**\n**输入**：AIM-mean 策略 $\\mu_{t-1}$，任意满足 $\\boldsymbol{x}(\\pi_t) \\in \\mathbb{R}^{m+1}$ 的策略 $\\pi_t$\n**输出**：AIM-mean 策略 $\\mu_t$，满足 $\\boldsymbol{x}(\\mu_t) = \\frac{1}{t}\\sum_{i=1}^t \\boldsymbol{x}(\\pi_i)$\n1: $\\boldsymbol{x}_t \\leftarrow \\boldsymbol{x}(\\mu_{t-1}) * (t-1)/t + \\boldsymbol{x}(\\pi_t)/t$  // 目标值\n2: **if** $\\boldsymbol{x}_t$ 不在仿射包 $\\mathrm{aff}(S_{\\boldsymbol{x}}(\\mu_{t-1}))$ 中 **then**\n3:   $S_{\\boldsymbol{x}} \\leftarrow S_{\\boldsymbol{x}}(\\mu_{t-1}) \\cup \\{\\boldsymbol{x}(\\pi_t)\\}$\n4: **else if** $\\boldsymbol{x}_t$ 在凸包 $\\mathrm{conv}(S_{\\boldsymbol{x}}(\\mu_{t-1}))$ 中 **then**\n5:   $S_{\\boldsymbol{x}} \\leftarrow S_{\\boldsymbol{x}}(\\mu_{t-1})$\n6: **else**\n7:   $S_{\\boldsymbol{x}} \\leftarrow S_{\\boldsymbol{x}}(\\mu_{t-1}),\\ \\boldsymbol{x}_{t-1} = \\boldsymbol{x}(\\mu_{t-1})$\n8:   $S_{\\boldsymbol{x}}, \\boldsymbol{x}_{t-1} \\leftarrow \\mathrm{RemoveOneVertex}(S_{\\boldsymbol{x}}, \\boldsymbol{x}_{t-1}, \\boldsymbol{x}_t)$\n9:   $S_{\\boldsymbol{x}} \\leftarrow S \\cup \\{\\boldsymbol{x}(\\pi_t)\\}$\n10: **end if**\n11: **repeat**\n12:   $S_{\\boldsymbol{x}}, \\boldsymbol{x}_{t-1} \\leftarrow \\mathrm{RemoveOneVertex}(S_{\\boldsymbol{x}}, \\boldsymbol{x}_{t-1}, \\boldsymbol{x}_t)$\n13: **until** 没有更多顶点可被移除\n14: $\\boldsymbol{\\alpha} \\leftarrow \\boldsymbol{x}_t$ 关于 $S_{\\boldsymbol{x}}$ 的重心坐标\n15: **return** $\\mu_t \\leftarrow S_{\\boldsymbol{x}} \\boldsymbol{\\alpha}$",
+        "……由原算法生成的新策略 $\\pi_t$，其度量向量取值为 $\\boldsymbol{x}(\\pi_t) \\in \\mathbb{R}^{m+1}$。在接收到该策略后，我们首先计算当前轮次的目标向量 $\\boldsymbol{x}_t$（即平均度量向量），随后决定是否需要调整活跃集：",
+        "(i) 若 $\\boldsymbol{x}_t \\notin \\mathrm{aff}(S_{\\boldsymbol{x}}(\\mu_{t-1}))$，则意味着 $S_{\\boldsymbol{x}}(\\mu_{t-1})$ 的大小小于 $m+2$（否则就有 $\\mathrm{aff}(S_{\\boldsymbol{x}}(\\mu_{t-1})) = \\mathbb{R}^{m+1}$）。在此情况下，$\\boldsymbol{x}(\\pi_t)$ 与当前活跃集 $S_{\\boldsymbol{x}}(\\mu_{t-1})$ 中的任意向量均==仿射无关==，因此我们将 $\\boldsymbol{x}(\\pi_t)$ 加入活跃集。",
+        "(ii) 若 $\\boldsymbol{x}_t \\in \\mathrm{conv}(S_{\\boldsymbol{x}}(\\mu_{t-1}))$，则我们将活跃集保持为 $S_{\\boldsymbol{x}}(\\mu_{t-1})$。此时，我们只需通过式 (5) 重新计算 $S_{\\boldsymbol{x}}(\\mu_{t-1})$ 中各元素关于 $\\boldsymbol{x}_t$ 的混合权重。",
+        "(iii) 若 $\\boldsymbol{x}_t \\in \\mathrm{aff}(S_{\\boldsymbol{x}}(\\mu_{t-1}))$ 且 $\\boldsymbol{x}_t \\notin \\mathrm{conv}(S_{\\boldsymbol{x}}(\\mu_{t-1}))$，则需要调整活跃集中的元素，将 $\\boldsymbol{x}_t$ 表示为凸组合。直观而言，我们可以用 $\\boldsymbol{x}(\\pi_t)$ 替换 $S_{\\boldsymbol{x}}(\\mu_{t-1})$ 中的一个元素，使得==新活跃集构成的单纯形包含 $\\boldsymbol{x}_t$==。注意到由于 $\\boldsymbol{x}(\\mu_{t-1})$ 与 $\\boldsymbol{x}_t$ 分别位于原单纯形的内部和外部，连接这两点的线段必然穿过原单纯形的边界。因此，我们可以找到交点所在的具体维面，移除 $S_{\\boldsymbol{x}}(\\mu_{t-1})$ 中不位于该维面上的任意顶点，并将新策略加入活跃集。",
+        "上述移除顶点的过程可概括为 $\\mathrm{RemoveOneVertex}(S_{\\boldsymbol{x}}, \\boldsymbol{x}_{t-1}, \\boldsymbol{x}_t)$ 子程序，它接收三个参数，即单纯形的顶点集 $S_{\\boldsymbol{x}}$、上一轮的平均度量向量 $\\boldsymbol{x}_{t-1}$ 以及目标向量 $\\boldsymbol{x}_t$。$\\mathrm{RemoveOneVertex}$ 首先找到上述线段与单纯形维面的交点，随后用当前轮次的新策略 $\\boldsymbol{x}(\\pi_t)$ 替换一个不位于该维面上的随机顶点。具体而言，设 $\\boldsymbol{\\alpha}_{t-1}$ 和 $\\boldsymbol{\\alpha}_t$ 分别为 $\\boldsymbol{x}_{t-1}$ 和 $\\boldsymbol{x}_t$ 关于 $S_{\\boldsymbol{x}}$ 的重心坐标，记 $\\boldsymbol{\\alpha}_t = (\\alpha_{t,1}, \\dots, \\alpha_{t,m+1})$。由于 $\\boldsymbol{x}_t \\notin \\mathrm{conv}(S_{\\boldsymbol{x}})$，$\\boldsymbol{\\alpha}_t$ 中必有一些分量为非正数。因此，我们可以令\n$$\\theta \\leftarrow \\arg\\min_{i : \\alpha_{t,i} \\le 0} \\frac{\\alpha_{t-1,i}}{\\alpha_{t-1,i} - \\alpha_{t,i}}. \\quad (6)$$\n于是 $\\boldsymbol{\\alpha}_t \\leftarrow \\theta \\boldsymbol{\\alpha}_t + (1 - \\theta)\\boldsymbol{\\alpha}_{t-1}$ 即为单纯形维面上的点。接下来，我们只需==移除 $S_{\\boldsymbol{x}}$ 中对应于 $\\boldsymbol{\\alpha}_t$ 权重为非正数的任意顶点==，并相应地更新 $\\boldsymbol{x}_{t-1} \\leftarrow \\theta \\boldsymbol{x}_t + (1 - \\theta)\\boldsymbol{x}_{t-1}$。",
+        "在更新活跃集 $S_{\\boldsymbol{x}}$ 和混合权重 $\\boldsymbol{\\alpha}_t$ 后，我们反复调用 $\\mathrm{RemoveOneVertex}$ 以移除所有对 $\\boldsymbol{x}_t$ 没有贡献的顶点。这在不影响输出混合策略 $\\mu_t$ 的前提下，进一步减少了所存储个体策略的数量。",
+        "不难验证，在每一轮结束时，$S_{\\boldsymbol{x}}$ 都是一个仿射无关集，且满足 $\\boldsymbol{x}_t \\in \\mathrm{conv}(S_{\\boldsymbol{x}})$。这验证了 AIM-mean 的正确性，概括如下。",
+        "**推论 5.1 (Corollary 5.1).** ==AIM-mean 将所有输入策略度量向量的滑动平均值维持为一个 AIM 策略==。"
+      ]
+    },
+    {
+      "heading": "5.3 AIM-greedy 算法 / AIM-greedy Algorithm",
+      "pageHint": 6,
+      "paragraphs": [
+        "**算法 3 AIM-greedy**\n**输入**：AIM 策略 $\\mu_{t-1}$，任意满足 $\\boldsymbol{x}(\\pi_t) \\in \\mathbb{R}^{m+1}$ 的策略 $\\pi_t$\n**输出**：AIM 策略 $\\mu_t$\n1: 将 AIM-mean 中的第 1 行替换为在满足约束的前提下选择使奖励最大化的 $\\boldsymbol{x}_t \\in [\\boldsymbol{x}(\\mu_{t-1}), \\boldsymbol{x}(\\pi_t)]$：\n2: $\\boldsymbol{x}_t \\leftarrow \\arg\\max_{\\boldsymbol{x} \\in [\\boldsymbol{x}(\\mu_{t-1}), \\boldsymbol{x}(\\pi_t)]} \\min_{\\boldsymbol{\\lambda} \\in \\mathbb{R}_+^m} L(\\boldsymbol{x}, \\boldsymbol{\\lambda})$。",
+        "回顾经典混合策略方法通过均匀采样从所有历史策略中随机选择一个个体策略。还有另一种启发式方法 [18]，在所有个体策略中选择单一最优策略，该方法尽管缺乏收敛性保证，但改善了经验性能。为了提升实际表现，我们提出了一种名为 AIM-greedy 的新变体，通过==移除混合策略中的“劣质”活跃策略==来达到这一目的。尽管它可能不收敛，但在实验中 AIM-greedy 始终优于此前的启发式方法，因此在实际应用中更为有利。",
+        "如算法 3 所述，AIM 基本遵循 AIM-mean 的流程以保证 AIM 性质，区别在于它使用了比 AIM-mean 更为激进的目标向量 $\\boldsymbol{x}_t$。",
+        "为确定目标向量，AIM-greedy 在前一目标向量 $\\boldsymbol{x}_{t-1} = \\boldsymbol{x}(\\mu_{t-1})$ 与新策略 $\\boldsymbol{x}(\\pi_t)$ 之间的线段上执行==贪婪线搜索==，并在最小化约束违反的前提下选择使奖励最大化的目标向量 $\\boldsymbol{x}_t$。具体而言：(i) 若 $\\boldsymbol{x}_{t-1}$ 和 $\\boldsymbol{x}(\\pi_t)$ 均满足约束，则将 $\\boldsymbol{x}_t$ 设为奖励更高的策略；(ii) 若两者均不满足约束，则选择到目标约束欧氏距离更小的策略；(iii) 若其中一个满足而另一个不满足，且不可行策略的奖励更高，则将 $\\boldsymbol{x}_t$ 移动至约束边界（即算法 5.2 中的第 6 行）。",
+        "事实上，AIM-greedy 推广了选择单一最优策略的思想，并且保证其表现不逊于任何单一最优策略。",
+        "**定理 5.2 (Theorem 5.2).** ==AIM-greedy 算法的性能不劣于使用任何单一最优策略==。",
+        "**证明。**在每一轮中，AIM-greedy 在 $\\boldsymbol{x}_t \\in [\\boldsymbol{x}(\\pi_t), \\boldsymbol{x}(\\mu_{t-1})]$ 上执行线性搜索以最大化 $\\min_{\\boldsymbol{\\lambda} \\in \\mathbb{R}_+^m} L(\\boldsymbol{x}_t, \\boldsymbol{\\lambda})$，而单一最优策略则从 $\\boldsymbol{x}_t \\in \\{\\boldsymbol{x}(\\pi_t), \\boldsymbol{x}(\\pi_{t-1})\\}$ 中选择。利用数学归纳法，由于该式关于 $\\boldsymbol{x}(\\mu_t)$ 是线性的，由归纳……",
+        "表 2：不同方法在 Alipay 数据集上的性能对比。",
+        "| 类别 | 方法 | 策略选择 | 简化数据集 1d DAU | 简化数据集 3d DAU | 简化数据集 7d DAU | 完整数据集 1d DAU | 完整数据集 3d DAU | 完整数据集 7d DAU |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n| 经典方法 (Classic) | DeepFM | - | 0.5997 | 2.2032 | 4.7806 | 0.6396 | 2.3232 | 5.2114 |\n| 经典方法 (Classic) | DIN | - | 0.6010 | 2.2070 | 4.7854 | 0.6468 | 2.3306 | 5.2237 |\n| 离策略强化学习 (Off-policy RL) | DDQN | Single-best | 0.5272 | 2.3597 | 4.9418 | 0.5981 | 2.5014 | 5.6306 |\n| 离策略强化学习 (Off-policy RL) | DDQN | AIM-mean | 0.5172 | 2.3433 | 4.9360 | 0.5779 | 2.4819 | 5.5759 |\n| 离策略强化学习 (Off-policy RL) | DDQN | AIM-greedy | 0.5339 | 2.3640 | 4.9732 | 0.5998 | 2.5213 | 5.6361 |\n| 离策略强化学习 (Off-policy RL) | EDRR | Single-best | 0.5741 | 2.4003 | 4.9620 | 0.6156 | 2.5243 | 5.6390 |\n| 离策略强化学习 (Off-policy RL) | EDRR | AIM-mean | 0.5572 | 2.3849 | 4.9360 | 0.6045 | 2.5144 | 5.6255 |\n| 离策略强化学习 (Off-policy RL) | EDRR | AIM-greedy | 0.5893 | 2.4193 | 5.1153 | 0.6163 | 2.5253 | 5.6432 |\n| 离线强化学习 (Offline RL) | BCQ | Single-best | 0.5770 | 2.4068 | 5.0608 | 0.6150 | 2.5318 | 5.6901 |\n| 离线强化学习 (Offline RL) | BCQ | AIM-mean | 0.5613 | 2.4016 | 5.0461 | 0.6159 | 2.5310 | 5.6685 |\n| 离线强化学习 (Offline RL) | BCQ | AIM-greedy | 0.5846 | 2.4266 | ==5.1911== | 0.6205 | 2.5454 | ==5.7020== |",
+        "根据假设，==在线段 $(\\boldsymbol{x}(\\pi_t), \\boldsymbol{x}(\\mu_{t-1}))$ 上进行线搜索的表现总是不会差于选择单一最优策略==。□"
+      ]
+    },
+    {
+      "heading": "5.4 策略效率 / Policy efficiency",
+      "pageHint": 7,
+      "paragraphs": [
+        "接下来，我们讨论最优策略效率，以说明我们的 AIM 策略达到了最优策略效率。",
+        "定理 5.3：对于具有 $m$ 维约束向量的约束强化学习（constrained RL）问题，==混合策略需要至少在 $m + 1$ 个独立的确定性策略之间进行随机化，才能保证收敛==。",
+        "证明：我们给出一个构造性证明。考虑一个仅包含单个状态和 $m+1$ 个动作的 CMDP。第一个动作的奖励为 $r = 0$，代价为 $\\boldsymbol{c} = \\mathbf{0} \\in \\mathbb{R}^m$。其余动作的奖励均为 $r = 1$，且 $\\boldsymbol{c} = \\boldsymbol{e}_i$ 为第 $i$ 维的单位向量，并且在采取任意动作后回合即终止。令 $\\tau = 1/(1+m)\\mathbf{1}$，即全 1 向量乘以 $1/m$。显然，在这些约束条件下最大化奖励需要在全部 $m+1$ 个动作之间进行均匀随机化。当使用确定性策略时，则需要在至少 $m+1$ 个策略之间进行随机化。□",
+        "由于仿射独立性质保证了 AIM 类策略在整个学习过程中存储的策略数量不超过 $m + 2$ 个，因此==从离策略（off-policy）样本中学习时，其存储复杂度达到了保证收敛的最优水平==。"
+      ]
+    },
+    {
+      "heading": "6.1 数据集 / Dataset",
+      "pageHint": 7,
+      "paragraphs": [
+        "在营销活动期间，Alipay 使用在线 A/B 测试系统执行用户级随机化；对于一小部分用户，采用随机预算分配策略来分配优惠券面额。该随机试验于 2020 年 12 月运行一周后，共收集到 ==420 万条样本==。由于随机策略很可能并非最优，且平均每张优惠券金额约为 2.5 元，收集这些样本的成本实际上非常高昂。",
+        "每条样本包含约一千个原始特征，包括时间戳、年龄、性别、城市及其他行为特征。经过独热编码（one-hot encoding）后，所有样本共取约十万个不同的值。每条样本的标签为对应用户在未来 1/3/7 天内的 DAU。",
+        "完整数据集在磁盘上占用约 56 GB，我们部署的模型基于公司自研的分布式模型训练基础设施实现，该基础设施支持高维嵌入（embedding）查找表。为了简化调参过程，我们还构建了一个简化数据集，其中仅包含 2 个用户特征：1）用户前一天是否参与活动（布尔值），以及 2）用户的活跃度等级。两个数据集上的实验结果在定性上相似，文中均予以报告。"
+      ]
+    },
+    {
+      "heading": "6.2 评估设置 / Evaluation Setting",
+      "pageHint": 7,
+      "paragraphs": [
+        "基线方法。我们首先将所提出的方法与优化短期指标（即 1d DAU）的经典方法进行对比。对于经典方法，我们采用广泛使用的 DeepFM [15] 和 DIN [41]。随后，我们将所提出的 AIM-mean 和 AIM-greedy 方法与启发式的 single-best 方法 [18] 进行对比。由于这些方法具有模型无关性，我们分别采用以下强化学习（RL）方法对其进行了实现：(i) DDQN 在标准 DQN [22, 25] 上使用双 Q（double Q）技术 [14, 32] 以避免过估计；我们将较小 Q 网络的权重设为 0.8，较大 Q 网络的权重设为 0.2。(ii) EDRR [21] 是基于 RL 的推荐领域中的最先进方法，它在上述 DDQN 方法的基础上增加了一个监督学习任务，以稳定嵌入层的训练。(iii) BCQ [13] 添加了一个行为克隆（behavior cloning）任务，以鼓励学得的策略贴近用于生成离线数据集的行为策略；==我们在 EDRR 模型中加入该模仿任务，并将行为克隆的权重设为 1.0==。",
+        "训练设置。对于每个数据集，我们将 90% 的数据划分为训练集，其余部分作为评估集。该划分通过对用户 ID 应用哈希函数来实现，从而确保同一用户的所有交互记录要么全部位于训练集，要么全部位于评估集。每种方法均训练 2 个 epoch。折扣率设为 0.8，批大小（batch size）为 512。所有方法均采用 Adam 优化器。我们每 10 步调用一次 Learner 来更新 $\\lambda$。为加速训练过程，每隔 100 步对策略参数进行一次评估，以决定是否加入 AIM 策略并导出。对于在线学习器，我们采用式 (3) 中的 OGD，学习率设为 $\\eta_t := 1 / \\sqrt{t}$ [42]。",
+        "预算控制。为了在传统方法与离线约束 RL 方法之间进行公平对比，我们控制",
+        "图 2：训练过程中原始混合策略与基于 AIM 的方法所存储的参数量对比。",
+        "通过线性规划任务将即时预算支出控制到相同的 3 元。我们解决该任务的方式是：将 RL 方法的 Q 值作为用户的响应估计，随后采用两阶段框架，并添加约束条件，直到 DNN 方法与 RL 方法的成本相同为止。",
+        "离线评估。为了在真实分布上评估不同方法，一种直观的方式是通过在线 A/B 测试来评估学习到的策略。然而，在线营销活动中这样做可能会损害用户体验，且成本高得令人望而却步。按照文献 [43] 的建议，我们采用==截断重要性采样方法==来评估策略。为保证较小方差并控制偏差，我们将权重截断至 20。"
+      ]
+    },
+    {
+      "heading": "6.3 离线实验结果 / Offline Experimental Results",
+      "pageHint": 8,
+      "paragraphs": [
+        "整体性能对比。我们取 5 次重复实验运行的平均值作为结果，并在表 2 中报告了三项指标。对于每种方法，我们报告了其平均优惠券核销率（1d DAU）、3 天平均 DAU（3d DAU）以及 7 天平均 DAU（7d DAU）。核销率衡量营销活动的即时效果，而 3 天和 7 天的平均 DAU 则衡量开展营销活动的长期效果。从表 2 中我们可以得出以下观察结果：(1) 尽管传统方法在优化短期指标（1d DAU）方面表现不错，但在考虑长期效果（3/7d DAU）时，==离线约束 RL 方法的表现优于传统方法==。(2) 尽管缺乏理论保证，但使用单个 Q 网络的表现优于由博弈论方法导出的 AIM-mean 方法；与此同时，==两者均持续劣于 AIM-greedy 方法==，这验证了我们的理论分析。需要注意的是，根据推论 5.1（Corollary 5.1），原始混合策略方法的度量向量与 AIM-mean 方法完全相同，因此二者具有相同的性能表现。",
+        "策略效率。图 2 报告了三种离线约束 RL 方法（均使用 BCQ）在完整数据集训练过程中存储的参数量及 5 次重复运行下的标准差，以此衡量内存开销。直接应用原始混合策略方法（Algorithm 1）会面临不切实际的内存成本。相比之下，==我们提出的方法将内存开销显著降低至最多常数级别==，这非常契合大规模工业应用场景。",
+        "图 3：在线请求与离线训练流程。"
+      ]
+    },
+    {
+      "heading": "6.4 在线实验结果 / Online Experimental Results",
+      "pageHint": 8,
+      "paragraphs": [
+        "我们在一个服务数千万用户、发放超过十亿元现金券的真实线上系统中开展了一系列 A/B 实验。图 3 展示了在线请求服务过程与离线训练流程。我们使用 BCQ 训练模型，其中 $\\lambda$ 通过 OGD 方法进行更新。模型由 AIM-greedy 方法进行评估，如果当前策略应当被加入混合策略中，其模型参数以及所有已导出模型的权重将被一同导出至磁盘。随后，这些模型会被加载到我们的在线服务机器上，以提供在线预算分配服务。",
+        "在线实验采用用户级随机分组的方式进行。我们最初以小比例流量开启在线实验，并逐步扩大流量规模。实验中，我们将离线约束深度 RL 模型与采用 DIN 配合线性规划求解器来制定分配方案的基线模型进行了对比。在线实验持续了一周，两个模型各自发放了 550 万张现金券。尽管离线约束 RL 方法的优惠券核销率（1d DAU）低于先前的 DIN 模型，但在运行实验一周后，它使应用的==周均 DAU（7d DAU）提升了 0.6%，同时将优惠券成本降低了 0.8%==。我们的回溯分析表明，对长期价值的重视促使该模型将更多预算分配给不活跃用户，并加速了用户拉新进程；这些不活跃用户更频繁的留存弥补了活跃用户短期指标的下降。在经过一周的 A/B 测试后，该模型在本次营销活动期间成功全量上线。"
+      ]
+    },
+    {
+      "heading": "7 结论 / CONCLUSIONS",
+      "pageHint": 8,
+      "paragraphs": [
+        "本文利用真实大规模营销活动中的离线数据揭示了营销预算分配任务的难点，并提出采用离线约束深度 RL 技术来应对长期效果问题。现有方法需要在无穷多个策略之间进行随机化，这在大规模场景下会带来高得令人无法接受的内存开销。为解决该问题，我们提出了 ==AIM-mean 和 AIM-greedy 算法，将内存消耗降低至常数级别==。此外，我们证明了 AIM-mean 能够保证收敛到最优策略，且 AIM-greedy 的表现不差于任何单一最优策略。上述理论分析在真实营销活动中得到了验证：实验表明 AIM-greedy 超越了所有其他方法，并成功在活动全量流量中部署应用。"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,173 @@
+{
+  "id": "2605.19425",
+  "titleZh": "何时停止复用：面向样本高效 RLVR 的动态梯度门控",
+  "takeaways": [
+    "发现 ==DWD 现象==：RLVR 样本复用导致的性能崩溃与 `lm_head` 权重剧变严格同步，中间层保持稳定。",
+    "从理论上证明有害梯度受 Jacobian 屏蔽而集中于 `lm_head`，且其==梯度范数构成策略 $\\chi^2$ 散度下界==。",
+    "提出 ==Dynamic Gradient Gating（DGG）== 实时拦截异常梯度，在 10 个基准上实现最高 ==2.93× 样本效率==。"
+  ],
+  "bodyPages": 10,
+  "fullText": true,
+  "sections": [
+    {
+      "heading": "标题与作者 / Title & Authors",
+      "pageHint": 1,
+      "paragraphs": [
+        "《何时停止复用：面向样本高效 RLVR 的动态梯度门控》（When to Stop Reusing: Dynamic Gradient Gating for Sample-Efficient RLVR）",
+        "作者：Yuchun Miao$^{1,2*}$、Sen Zhang$^3$、Yuqi Zhang$^1$、Yaorui Shi$^4$、Qi Gu$^{2\\dagger}$、Xunliang Cai$^2$、Lefei Zhang$^{1\\dagger}$（$^1$武汉大学计算机学院多媒体软件国家工程研究中心，$^2$美团 Longcat 团队，$^3$悉尼大学，$^4$中国科学技术大学）"
+      ]
+    },
+    {
+      "heading": "摘要 / Abstract",
+      "pageHint": 1,
+      "paragraphs": [
+        "基于可验证奖励的强化学习（Reinforcement Learning with Verifiable Rewards, RLVR）已成为提升大语言模型（LLMs）高阶推理能力的主导范式，但 rollout 样本的获取成本高昂，使得样本效率成为一项关键瓶颈。一种自然的解决思路是对每个 rollout 批次进行复用以执行多次梯度更新，这也是经典强化学习中的标准做法。然而，在 RLVR 中，这种做法会放大策略偏移（policy shift），从而导致严重的性能退化。如何在性能退化刚刚萌芽时就及时检测到并停止样本复用，仍是一个悬而未决且颇具挑战性的问题。我们通过发现==不成比例权重散度（Disproportionate Weight Divergence, DWD）现象==填补了这一空白：性能退化与 `lm_head` 权重变化的急剧飙升同步发生，而中间层则保持稳定。在经验层面，我们验证了 DWD 在多种不同 LLM 与任务上均稳定出现。在理论层面，我们证明了：(i) 有害梯度集中于 `lm_head`，而中间层在结构上受到衰减；(ii) `lm_head` 梯度范数是策略散度的下界。这些结果确立了 `lm_head` 梯度范数作为灾难性策略偏移之严谨、实时指示信号的地位。受这一洞见的启发，我们提出了动态梯度门控（Dynamic Gradient Gating, DGG），一种轻量级干预机制，能够实时监测 `lm_head` 梯度范数，并在有害梯度破坏优化器前将其拦截。在数学推理、ALFWorld、WebShop 以及检索增强问答任务上，DGG 始终达到或超越标准的单次使用（single-use）基线，实现了==最高 2.93× 的样本效率与 2.14× 的挂钟时间（wall-clock）加速==。"
+      ]
+    },
+    {
+      "heading": "1 引言 / Introduction",
+      "pageHint": 1,
+      "paragraphs": [
+        "基于可验证奖励的强化学习（Reinforcement Learning with Verifiable Rewards, RLVR）已成为激发大语言模型（LLMs）高阶推理能力的核心驱动力，推动了近期在长程数学、代码及智能体（agentic）任务上的突破 [21, 7, 42]。然而，这一强大范式也带来了严峻的计算瓶颈 [33, 26]。在现代 RLVR 训练流程中，==rollout 生成在训练预算中占主导地位，往往消耗超过 80% 的后训练 GPU 时长== [1]。随着模型规模持续扩大且任务要求更长的推理视野（horizon），提高 rollout 利用的样本效率已成为实现可持续训练的核心前提。",
+        "提升样本效率的一种自然方法是样本复用（sample reuse），即对每一批新生成的 rollout 数据执行多次梯度更新。该技术在策略梯度强化学习中已十分成熟 [20, 19]，并在经典领域带来了显著的效率提升。遗憾的是，正如近期众多 RLVR 系统所广泛观察到的，朴素的样本复用会加剧待更新策略（updating policy）与行为策略（behavior policy）之间的策略偏移，从而引发灾难性的训练崩溃 [48, 36, 49, 13, 2]——具体表现为严重的性能退化。因此，生产级训练流程普遍退回到了保守的单次使用（single-use）rollout 机制，即每条 rollout 在一次更新后便被严格丢弃；尽管 rollout 生成成本高昂，每个样本却遭到严重地利用不足。受这一挑战的驱动，我们旨在探究如下研究问题：",
+        "我们如何在策略偏移引发训练崩溃之前，可靠且实时地检测到其潜在信号，从而充分释放样本复用带来的效率收益？",
+        "为回答这一问题，我们首先对样本复用所引发训练崩溃的微观动态展开了经验性研究。我们的剖析揭示了一种结构性不对称，我们将其命名为不成比例权重散度（Disproportionate Weight Divergence, DWD）现象：==性能退化与 `lm_head` 权重变化的急剧飙升同步发生，而所有中间层均保持稳定==。这一观察将 `lm_head` 锁定为训练崩溃的结构性病灶，为检测早期预警信号提供了精确目标。由此也引出了一个自然的理论问题：为何这种权重散度会局限于 `lm_head`，且为何其激增能够忠实地追踪驱动训练崩溃的灾难性策略偏移？",
+        "逐层强化学习梯度的两项结构性特征共同解释了 DWD 现象。首先，我们表明在样本复用下，有害梯度会集中于 `lm_head`，而中间层则受到下游 Jacobian 投影的屏蔽（Theorem 1）；由此产生的梯度比值受限于一个架构常数，在多种广泛使用的 LLM 上其中位数在经验上均低于 $10^{-1}$（表 2）。其次，我们证明了==`lm_head` 梯度范数是更新策略与行为策略之间经验 Pearson $\\chi^2$ 散度的下界==（Theorem 2），从而将其激增确立为灾难性策略偏移的可证明指示器。这两项结果共同构成了 DWD 现象的完整理论基础。",
+        "除了阐明训练崩溃发生的原因之外，我们的经验与理论联合分析还将 `lm_head` 梯度范数确立为灾难性策略偏移在机理上忠实的实时指示器。在这一洞见的指导下，我们提出了==动态梯度门控（Dynamic Gradient Gating, DGG）——一种通过动态 Z-score 检验监测该局部信号的轻量级干预机制==。一旦检测到异常飙升，DGG 便会在有害梯度进入 Adam 优化器之前将其丢弃并终止复用循环，从而防止模型权重与优化器状态同时遭到破坏。",
+        "我们在来自 Qwen [35] 和 Llama [27] 系列的六个大语言模型（参数量覆盖 1.5B–8B）以及四类不同任务（涵盖数学推理以及 WebShop、ALFWorld 和检索增强问答等智能体任务）上，展示了 DWD 现象的普遍存在性。==在十个基准测试中，DGG 均达到或超越了严格单次使用的基线，实现了最高 2.93× 的样本效率与 2.14× 的挂钟时间加速==。这些结果证实，借助原理清晰且轻量级的干预措施，样本复用的效率潜力可以得到充分释放。我们的主要贡献如下：",
+        "• 经验发现（Empirical Discovery）：我们识别出了 DWD 现象，即由样本复用引发的性能退化在结构上与 `lm_head` 处的局部权重散度同步出现。",
+        "• 理论分析（Theoretical Analysis）：我们通过证明样本复用下的有害梯度集中于 `lm_head`、且其梯度范数构成策略散度的下界，在理论上解释了 DWD 现象。",
+        "• 算法设计（Algorithm）：我们提出了 DGG，一种通过 Z-score 检验监测 `lm_head` 梯度范数并在有害梯度破坏优化器前将其拦截的轻量级机制。",
+        "• 实验验证（Experiments）：我们在多种 LLM 与任务上验证了 DWD 的广泛存在性，并证明 DGG 在不牺牲最终性能的前提下实现了最高 2.93× 的样本效率。"
+      ]
+    },
+    {
+      "heading": "2 相关工作 / Related Work",
+      "pageHint": 2,
+      "paragraphs": [
+        "可验证奖励强化学习（RLVR）。RLVR 是激发大语言模型推理能力的主导范式 [7, 42, 21]，然而其 rollout 阶段严重主导了整体训练时间 [50, 49, 44]。与此同时，扩大 rollout 探索规模对于提升各类任务的表现依然高度有效 [11, 34, 5, 3]。鉴于这些 rollout 既昂贵又极具价值，",
+        "……提升 rollout 利用的样本效率——具体而言，即充分挖掘每条生成样本中潜在的学习价值——已成为制约 RLVR 可扩展性的紧迫瓶颈。",
+        "**样本高效的 RLVR。** 现有旨在提升样本效率的研究主要聚焦于 rollout 阶段，通过经验回放（experience replay）[1, 25, 29, 43] 重塑 rollout 分布，或基于提示词难度 [14, 29, 12] 与方差信号 [50, 47, 17] 进行自适应分配。然而，这两种范式==均仍严格受限于单次使用（single-use）rollout 机制==，即每个批次仅执行一次梯度更新。",
+        "**本文关注点。** 与上述针对 rollout 阶段的工作不同，我们==率先从更新阶段切入，提出了一种正交的研究视角==：给定每一批次的 rollout 样本，如何安全地对其执行多次梯度更新，以充分释放其全部学习潜力？其中的核心挑战在于如何在灾难性策略偏移演变为训练崩溃之前将其检测出来，而这一点在现有的样本高效方法中仍未得到充分探索。"
+      ]
+    },
+    {
+      "heading": "3 预备知识：GRPO 与样本复用 / Preliminaries: GRPO and Sample Reuse",
+      "pageHint": 3,
+      "paragraphs": [
+        "Group Relative Policy Optimization (GRPO) [21] 通过在 $T$ 个活跃 token 上最大化一个裁剪代理目标（clipped surrogate objective）来优化策略 $\\pi_\\theta$：\n$$L_{\\text{GRPO}}(\\theta) = \\frac{1}{T} \\sum_{i=1}^{T} \\min\\left( r_i(\\theta)\\hat{A}_i,\\, \\text{clip}\\left(r_i(\\theta),\\, 1-\\epsilon_c,\\, 1+\\epsilon_c\\right)\\hat{A}_i \\right), \\quad (1)$$\n其中 $\\hat{A}_i$ 为组归一化优势（group-normalized advantage），$r_i(\\theta) \\triangleq \\frac{\\pi_\\theta(a_i|\\cdot)}{\\pi_{\\text{old}}(a_i|\\cdot)}$ 为采样 token $a_i$ 相对于行为策略 $\\pi_{\\text{old}}$ 的重要性比率。关键在于，对于未裁剪区域内的 token，反向传播进入 LLM 的原始梯度由下式主导：\n$$\\nabla_\\theta L_{\\text{GRPO}}(\\theta) = \\frac{1}{T} \\sum_{i=1}^{T} r_i(\\theta)\\hat{A}_i \\nabla_\\theta \\log \\pi_\\theta(a_i|\\cdot). \\quad (2)$$\n该公式表明，==原始梯度信号会受到 $r_i(\\theta)$ 的乘法尺度缩放==。",
+        "**LLM 中样本复用的脆弱性。** 式 (2) 中的梯度形式揭示了为什么在经典 RL 中作为基石的样本复用 [20] 会在 LLM 中失效。庞大的动作空间与长推理视界迫使行为策略 $\\pi_{\\text{old}}$ 为大量长尾 token 分配极微小的概率。由于 $r_i(\\theta)$ 以这些极小概率作为分母，连续的复用步骤会形成一个反馈循环，使温和的策略偏移迅速复合放大，从而将 $r_i(\\theta)$ 推高数个数量级 [4, 48, 32]。由于 $r_i(\\theta)$ 在式 (2) 中作为乘法标量出现，这种膨胀会不成比例地放大这些 token 的梯度，==使稀疏的长尾 token 主导参数更新并导致模型崩溃== [37, 16]。式 (1) 中的标准裁剪机制并不能阻止这一现象。其保护作用具有不对称性：具有负优势且比率高度膨胀（$r_i(\\theta) > 1 + \\epsilon_c$）的 token 仍处于未裁剪状态 [40, 30, 42]，因而异常庞大的梯度得以毫无阻碍地传播进模型。",
+        "尽管这一脆弱性已被广泛观察到 [49, 13, 2]，其背后的深层机制尚不明确。我们在下一节中对此展开实证与理论研究。"
+      ]
+    },
+    {
+      "heading": "4 不成比例权重发散（DWD）/ Disproportionate Weight Divergence (DWD)",
+      "pageHint": 3,
+      "paragraphs": [
+        "在第 3 节阐明样本复用为何会导致 RLVR 训练失稳后，我们接下来寻求一种网络内部的指示信号，以实时且可靠地反映这种不稳定性。第 4.1 节通过微观剖析（microscopic profiling）从实证中识别出了这样一种信号——不成比例权重发散（Disproportionate Weight Divergence, DWD）现象；第 4.2 节则从理论上解释 DWD 产生的原因。"
+      ]
+    },
+    {
+      "heading": "4.1 DWD 现象的实证观察 / Empirical Observation of the DWD Phenomenon",
+      "pageHint": 3,
+      "paragraphs": [
+        "**剖析实验设置。** 为诊断样本复用诱发的训练崩溃在网络内部的具体表现，我们对来自 Llama 与 Qwen 系列的六个 LLM（参数量涵盖 1.5B–8B）以及四个多样化任务（数学推理、WebShop、ALFWorld 和检索增强问答 Search-augmented QA）的训练动态进行了剖析。我们对比了无复用的 GRPO（GRPO w/o Reuse，严格单次使用）与朴素复用的 GRPO（GRPO w/ Naive Reuse，对每个 rollout 批次执行固定次数的梯度更新），并追踪两项信号：(i) 任务性能，以及 (ii) 按组件类型（`lm_head`、`attn`、`mlp`）分组的各层相对权重变化。",
+        "图 1：Qwen3-4B-Instruct 在不同任务上的不成比例权重发散（DWD）现象示意图。相对权重变化定义为 $\\|W_t - W_{t-\\Delta}\\|_F / \\|W_{\\text{ref}}\\|_F$（$W_{\\text{ref}}$：初始预训练权重；$\\Delta$：剖析间隔，设为 10 个 RL 步）；红色虚线标出了 GRPO w/ Naive Reuse 发生性能退化的起始位置。**观察结果：** 样本复用加速了早期收敛，但随后会出现严重的性能退化，并同步伴随着 ==LM Head 发生骤然且孤立的剧烈飙升==，而中间层（Attention 与 MLP）保持稳定。其余五个 LLM 上的一致实验结果见附录 E。",
+        "**核心发现。** 图 1 展示了具有代表性的结果。在不使用样本复用时，模型性能稳步提升，所有层的权重变化均保持平滑。而在使用样本复用时，模型在初期收敛速度显著加快，但很快便急转直下，出现严重的性能退化，同时伴随逐层权重动态中的一种结构性不对称模式，我们将其形式化归纳如下。",
+        "**观察 1（不成比例权重发散）。** 在样本复用的 RLVR 训练过程中，==性能退化与 `lm_head` 权重变化的急剧飙升同步发生，而中间层（attention 与 MLP）则保持稳定==。",
+        "这一模式在所有接受剖析的实验设置中均成立（见附录 E）。附录 H 进一步表明，若不使用样本复用，即使在整个训练轨迹上也不会出现 `lm_head` 飙升现象，这证实了==直接诱因在于样本复用本身，而非更新次数的增加==。"
+      ]
+    },
+    {
+      "heading": "4.2 DWD 现象的理论分析 / Theoretical Analysis of the DWD Phenomenon",
+      "pageHint": 4,
+      "paragraphs": [
+        "第 4.1 节的实证发现引出了两个问题：为何梯度异常会在结构上局部化于 `lm_head`，以及为何其飙升能够忠实追踪驱动训练崩溃的灾难性策略偏移？我们分别通过==结构性梯度不对称性（定理 1，第 4.2.1 节）与散度下界（定理 2，第 4.2.2 节）==来回答这两个问题。",
+        "**设定与符号。** 对于任意活跃 token 位置 $i$，令 $h_{L,i} \\in \\mathbb{R}^{d_{\\text{model}}}$ 表示进入 `lm_head` 的归一化后隐藏状态（post-norm hidden state），$x_i^{\\text{int}} \\in \\mathbb{R}^{d_{\\text{model}}}$ 表示任意中间线性层的输入。令……",
+        "$a_i$ 为采样得到的 token，$\\pi_\\theta(\\cdot \\mid h_{L,i})$ 和 $\\pi_{\\mathrm{old}}$ 分别为当前策略和行为策略，$r_i \\triangleq \\pi_\\theta(a_i) / \\pi_{\\mathrm{old}}(a_i)$ 为重要性采样比率，$\\hat{A}_i$ 为组归一化优势（group-normalized advantage）。设 $J_i$ 表示将中间线性层输出映射到最终 logits 的复合雅可比矩阵（composite Jacobian）。我们采用 Frobenius 范数 $\\|M\\|_F$ 度量梯度大小，并采用 Pearson $\\chi^2$ 散度度量策略散度。"
+      ]
+    },
+    {
+      "heading": "4.2.1 lm_head 与中间层之间的结构性梯度不对称性 / Structural Gradient Asymmetry between lm_head and Intermediate Layers",
+      "pageHint": 5,
+      "paragraphs": [
+        "我们的分析分三步展开：(1) 分解各层梯度以分离出误差信号，(2) 建立前向信号与反向信号的正则性条件，以及 (3) 推导出层间梯度衰减的定量上界。随后，我们在多种 LLM 架构上对该上界进行了实证验证。以下命题对梯度分解进行了形式化表述。",
+        "命题 1（梯度分解 / Gradient Decomposition）。设 $L_i$ 表示 token $a_i$ 对应的目标函数，并将误差信号定义为 $E_i \\triangleq r_i \\hat{A}_i (e_{a_i} - \\pi_\\theta(\\cdot \\mid h_{L,i})) \\in \\mathbb{R}^{d_{\\mathrm{vocab}}}$。$L_i$ 关于 lm_head 权重 $W_{\\mathrm{lm}}$ 以及任意中间线性层权重 $W_{\\mathrm{int}}$ 的梯度具有如下秩 1（rank-1）形式：\n$$G_i^{\\mathrm{lm}} \\triangleq \\nabla_{W_{\\mathrm{lm}}} L_i = E_i h_{L,i}^\\top, \\qquad G_i^{\\mathrm{int}} \\triangleq \\nabla_{W_{\\mathrm{int}}} L_i = \\left(J_i^\\top E_i\\right)\\left(x_i^{\\mathrm{int}}\\right)^\\top, \\qquad (3)$$\n其中 $J_i = \\partial z_i / \\partial y_i$ 为 logits $z_i$ 关于中间层输出 $y_i = W_{\\mathrm{int}} x_i^{\\mathrm{int}}$ 的雅可比矩阵。",
+        "命题 1（证明见附录 A.1）表明，==lm_head 直接吸收误差信号 $E_i$，而每个中间层都受到雅可比投影 $J_i^\\top$ 的屏蔽==。由于对于任意秩 1 矩阵都有 $\\|uv^\\top\\|_F^2 = \\|u\\|_2^2 \\cdot \\|v\\|_2^2$，这一结构清晰地将误差信号（$E_i$ 或 $J_i^\\top E_i$）与表征信号（$h_{L,i}$ 或 $x_i^{\\mathrm{int}}$）分离开来，从而能够对各个因子独立地进行界定。",
+        "我们首先界定输入至相应各层的表征信号的大小。",
+        "引理 1（Pre-Norm 架构下的有界激活 / Bounded Activations under Pre-Norm Architectures）。对于任意有效 token $i$，设 $h_{L,i}$ 表示 lm_head 的输入，$x_i^{\\mathrm{int}}$ 表示中间层的输入。存在严格正的常数 $\\alpha_{\\min}$ 和 $\\beta_{\\max}$，使得：\n$$\\|h_{L,i}\\|_2^2 \\ge \\alpha_{\\min} \\cdot d_{\\mathrm{model}}, \\qquad \\|x_i^{\\mathrm{int}}\\|_2^2 \\le \\beta_{\\max} \\cdot d_{\\mathrm{model}}. \\qquad (4)$$\n上界 $\\beta_{\\max}$ 对标准 Pre-Norm Transformer 中的所有中间线性层均一致成立，既涵盖由 RMSNorm 直接输入的层（例如 QKV 投影和 FFN 上投影），也涵盖由内部子网络输出输入的层（例如注意力输出投影和 FFN 下投影）。逐层推导参见附录 A.2。",
+        "接下来，我们在反向传播中界定经雅可比投影后的误差信号。",
+        "假设 1（有界 Logit 敏感度 / Bounded Logit Sensitivity）。存在一个严格正的常数 $C$，使得对于任意 token 位置 $i$：\n(i) $\\mathbb{E}_{j \\sim \\pi_\\theta} \\|(J_i)_{j,:}\\|_2^2 \\le C$，界定了 logit 对中间层扰动的期望敏感度；\n(ii) $\\|(J_i)_{a_i,:}\\|_2^2 \\le C$，将同一上界推广至采样到的 token $a_i$。",
+        "这一有界雅可比性质在深度学习理论中已得到充分研究，既被视为泛化的充分条件 [24]，也被用作显式的正则化目标 [41]。我们进一步通过实验验证了该假设在多种 LLM 中均成立，且定理 1 中定义的 $C_{\\mathrm{struct}}$ 整体上在整个 RL 训练过程中（包括训练崩溃初始阶段）均保持稳定（附录 A.4）。",
+        "结合梯度分解（命题 1）、前向激活界（引理 1）以及雅可比正则性（假设 1），我们正式确立了 lm_head 与中间层之间的梯度不对称性，并由此得出我们的第一个主要结果。",
+        "定理 1（结构性梯度不对称性 / Structural Gradient Asymmetry）。在引理 1 和假设 1 下，对于任意策略概率 $\\pi_\\theta(a_i) < 1$ 且优势非零的采样 token $a_i$，任意中间层与 lm_head 之间的 Frobenius 梯度能量之比满足如下上界：\n$$\\frac{\\|G_i^{\\mathrm{int}}\\|_F^2}{\\|G_i^{\\mathrm{lm}}\\|_F^2} \\le C_{\\mathrm{struct}} \\cdot \\frac{1}{(1 - \\pi_\\theta(a_i))^2}, \\qquad (5)$$\n其中 ==$C_{\\mathrm{struct}} \\triangleq \\frac{4 \\beta_{\\max} C}{\\alpha_{\\min}}$ 为一个严格正的架构常数==。",
+        "定理 1 将这种不对称性分解为两个乘积项：架构常数 $C_{\\mathrm{struct}}$，它涵盖了所有与架构相关的量，且在多种 LLM 中经实证测得均很小（见第 A.4 节）；以及策略置信度因子 $(1 - \\pi_\\theta(a_i))^{-2}$，它由 $\\pi_\\theta$ 在 $a_i$ 上的集中程度所决定。证明过程推迟至附录 A.3。",
+        "上界的定量实例化（Quantitative instantiation of the bound）。我们在跨越 Llama、Qwen 和 GPT-OSS 家族的多个 LLM（参数量涵盖 1.5B–235B；完整表格见附录 A.4）上，直接通过前向传播激活值和雅可比估计测量了构成 $C_{\\mathrm{struct}}$ 的所有常数。该因子在所有受测架构中一致很小——==中位数低于 $10^{-1}$，即便在 95 分位的最坏情况下也低于 $0.5$==。此外，$C_{\\mathrm{struct}}$ 在整个 RL 训练过程中（包括样本复用诱发崩溃的初始阶段）均保持稳定（附录 A.4）。因此，LLM 在结构上天然会抑制中间层相对于 lm_head 的梯度更新。",
+        "与 DWD 现象的联系（Connection to the DWD phenomenon）。当梯度被尾部 token（tail tokens）主导时，即那些在 $\\pi_{\\mathrm{old}}$ 下概率微乎其微、但具有极度膨胀的重要性比率 $r_i$ 和较大优势 $|\\hat{A}_i|$ 的 token（第 3 节），LLM 中的样本复用就会面临训练崩溃的风险。定理 1 表明，中间层梯度上的界恰好在这些 token 上最为收紧：其极低的策略置信度将 $(1 - \\pi_\\theta(a_i))^{-2}$ 推向最小值，而架构常数 $C_{\\mathrm{struct}}$ 在实证上又很小（中位数 $< 10^{-1}$）。因此，==当尾部 token 占主导时，梯度异常就会集中发生在 lm_head 处==，这与观察 1 中的不对称性相吻合。"
+      ]
+    },
+    {
+      "heading": "4.2.2 作为策略散度下界的 lm_head 梯度能量 / lm_head Gradient Energy as a Lower Bound on Policy Divergence",
+      "pageHint": 6,
+      "paragraphs": [
+        "我们的分析分两步进行：(1) 将 lm_head 梯度范数与重要性比率的经验二阶矩关联起来，以及 (2) 将该二阶矩与经验 Pearson $\\chi^2$ 统计量建立联系。将逐 token 的梯度 $G_i^{\\mathrm{lm}}$ 在 $T$ 个有效 token 上聚合，我们定义批次级的 lm_head 梯度 $G^{\\mathrm{lm}} \\triangleq \\frac{1}{T} \\sum_{i=1}^T G_i^{\\mathrm{lm}}$，这与通过 GRPO 目标函数（式 2）反向传播的梯度相对应。",
+        "引理 2（通过重要性比率二阶矩界定梯度范数 / Gradient Norm via Importance-Ratio Second Moment）。设 $\\overline{r^2} \\triangleq \\frac{1}{T} \\sum_{i=1}^T r_i^2$ 表示 Pearson $\\chi^2$ 散度的经验估计量。则有\n$$\\|G^{\\mathrm{lm}}\\|_F^2 \\le c_{\\max} \\overline{r^2}, \\quad \\text{其中} \\quad c_{\\max} \\triangleq \\max_i \\hat{A}_i^2 \\|e_{a_i} - \\pi_\\theta(\\cdot \\mid h_{L,i})\\|_2^2 \\|h_{L,i}\\|_2^2. \\qquad (6)$$",
+        "现在我们将 $\\overline{r^2}$ 与 Pearson $\\chi^2$ 统计量联系起来，从而得出我们的第二个主要结果。",
+        "定理 2（lm_head 梯度为策略散度提供下界 / lm_head Gradient Lower-Bounds Policy Divergence）。设 $\\hat{\\chi}^2 \\triangleq \\frac{1}{T} \\sum_{i=1}^T (r_i^2 - 1)$ 表示 Pearson $\\chi^2$ 散度 $\\chi^2(\\pi_\\theta \\| \\pi_{\\mathrm{old}})$ 的经验估计量。则有\n==$$\\|G^{\\mathrm{lm}}\\|_F^2 \\le c_{\\max}\\left(1 + \\hat{\\chi}^2\\right), \\quad \\text{或等价地，} \\quad \\hat{\\chi}^2 \\ge \\|G^{\\mathrm{lm}}\\|_F^2 / c_{\\max} - 1. \\qquad (7)$$==\n引理 2 和定理 2 的证明推迟至附录 B。",
+        "与 DWD 现象的联系（Connection to the DWD phenomenon）。LLM 中的样本复用会加剧 $\\pi_\\theta$ 与 $\\pi_{\\mathrm{old}}$ 之间的策略偏移（policy shift），最终触发训练崩溃（第 3 节）。DWD 现象（观察 1）通过 lm_head 权重的突然激增与性能退化的同步出现捕捉到了这种崩溃。定理 2 给出了其中的结构性原因：由于 lm_head 梯度范数为 $\\hat{\\chi}^2$ 提供了下界，其激增意味着策略偏移的显著放大——而这正是样本复用导致崩溃的已知诱因。因此，==lm_head 梯度范数并不仅仅是与崩溃相关；它的激增是灾难性策略偏移在数学上得到严格证明的标志==。"
+      ]
+    },
+    {
+      "heading": "5 动态梯度门控 / Dynamic Gradient Gating (DGG)",
+      "pageHint": 6,
+      "paragraphs": [
+        "综上所述，DWD 现象（观察 1）与我们的理论分析共同确立了 lm_head 梯度范数作为灾难性策略偏移在结构上忠实的指示器：其激增在结构上是局部化的（定理 1），并且为 $\\pi_\\theta$ 与 $\\pi_{\\mathrm{old}}$ 之间的策略偏移提供了下界（定理 2）。这一实证与理论的交汇启发了一种简洁而有原则的干预方法——==动态梯度门控（Dynamic Gradient Gating, DGG）——它实时监测这一局部化信号，并在有害更新破坏模型权重和优化器状态之前将其拦截==。",
+        "表 1：DGG 在两个模型与四类任务上的 rollout 与挂钟时间（wall-clock）加速比。加速比以 GRPO（Single-Use Rollout）基线的收敛性能为基准进行度量，该基准性能取其最后五个检查点的平均值。每个单元格展示了加速倍数，括号内为相对缩减比例。Math 与 Search-QA 均取各自四个数据集的平均值。观察结果：==DGG 在所有设置下最高实现了 2.93× 的 rollout 加速与 2.14× 的挂钟时间加速==。",
+        "| 模型（Model） | Math (avg.) Rollout | Math (avg.) Time | ALFWorld Rollout | ALFWorld Time | WebShop Rollout | WebShop Time | Search-QA (avg.) Rollout | Search-QA (avg.) Time |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| Qwen3-4B-Instruct | 2.64× (62.2%) | 1.45× (30.9%) | 2.50× (60.0%) | 2.14× (53.4%) | 2.00× (50.0%) | 1.31× (23.6%) | 2.24× (55.4%) | 1.82× (45.1%) |\n| Qwen2.5-7B-Instruct | 2.93× (65.9%) | 1.37× (26.9%) | 2.17× (53.9%) | 1.90× (47.5%) | 2.88× (65.2%) | 1.81× (44.7%) | 2.19× (54.3%) | 1.64× (38.9%) |",
+        "注 5：Rollout 加速比等价于图 2 中报告的样本效率（sample efficiency）。注 6：加速倍数定义为基线开销除以 DGG 开销（$\\text{baseline cost} / \\text{DGG cost}$），相对缩减比例定义为 $1 - \\text{DGG cost} / \\text{baseline cost}$，其中开销指达到基线收敛性能所需的总 rollout 次数（或挂钟时间）。",
+        "**基于 Z-score 检验的在线检测（Online detection via Z-score test）。** 由于 $\\|G_{\\text{lm}}\\|_F^2$ 的量级会随模型、任务和训练阶段而变化，我们采用经典的 Z-score 检验，依据近期的统计量对其进行自适应标准化。设 $g_t \\triangleq \\|G_t^{\\text{lm}}\\|_F^2$ 表示第 $t$ 步的 `lm_head` 梯度能量，$\\Delta g_t \\triangleq g_t - g_{t-1}$ 为其步间增量。由于 DWD 表现为突发性的激增而非持续的高幅值，我们==监控步间增量 $\\Delta g_t$，从而将快速突变与缓慢漂移隔离开来==。通过维护 $\\Delta g_t$ 的均值 $\\mu_t$ 与标准差 $\\sigma_t$ 的滑动估计，我们计算瞬时 Z-score：\n$$z_t \\triangleq \\frac{\\Delta g_t - \\mu_t}{\\sigma_t + \\varepsilon}. \\qquad (8)$$\n每当 $z_t > \\tau$ 时，该步即被标记为异常，其中 $\\tau$ 为可调阈值。",
+        "**优化器前梯度拦截（Pre-optimizer gradient interception）。** 一旦检测到 $z_t > \\tau$，DGG 便触发两阶段干预：（i）**梯度丢弃（Gradient Discard）**。==我们在送入 Adam 优化器之前将梯度清零==，防止其矩估计（moment estimates）受到污染并持续影响后续多步更新。（ii）**复用终止（Reuse Termination）**。我们终止当前复用循环并抽取一个新批次（fresh batch），从而打破已漂移策略 $\\pi_\\theta$ 不断推高重要性比率（importance ratios）的反馈闭环。这种优化器前置设计从源头上阻断了危害（伪代码见 Appendix C；包括滑动统计量公式与超参数设置在内的实现细节见 Appendix G.2）。"
+      ]
+    },
+    {
+      "heading": "6.1 实验设置 / Experimental Setup",
+      "pageHint": 7,
+      "paragraphs": [
+        "**评测基准（Benchmarks）。** 我们在数学推理和智能体任务上验证 DGG。在数学推理方面，我们采用 MATH500 [15]、AIME25 [46]、Minerva Math [10] 和 Olympiad Bench [8]，并报告采样规模为 16 时的准确率（mean@16）。在智能体任务方面——在这类任务中，更高的 rollout 开销使 DGG 的收益尤为显著——我们考察了 ALFWorld [22]、WebShop [39]，以及基于 HotpotQA [38]、2Wiki [9]、MuSiQue [28] 和 Bamboogle [18] 的检索增强问答（search-augmented QA）。",
+        "**训练细节（Training details）。** 我们选用 Qwen3-4B-Instruct-2507 和 Qwen2.5-7B-Instruct [35] 作为基础模型。==我们将最大复用次数设为 $K = 4$，并从候选集合 $\\{0.1, 0.5, 1.0\\}$ 中选取异常阈值 $\\tau$==。在 RL 训练中，数学推理任务的 rollout 组大小（group size）设为 16，智能体任务设为 8。完整配置详见 Appendix G。"
+      ]
+    },
+    {
+      "heading": "6.2 主要结果 / Main Results",
+      "pageHint": 7,
+      "paragraphs": [
+        "我们将 DGG 与采用单次使用 rollout 的原始 GRPO（vanilla GRPO with single-use rollouts，当前 RLVR 系统的标准做法）以及采用朴素样本复用的 GRPO（GRPO with naive sample reuse，最直接的替代方案）进行对比。图 2 报告了所有设置下的训练动态，表 1 则量化了由此带来的 rollout 次数与挂钟时间节省；随机种子稳定性（seed stability）在 Appendix F 中得到了进一步验证。我们在下文总结主要发现。",
+        "**DGG 显著缓解了由朴素样本复用引发的训练不稳定性。** 如图 2 所示，尽管 `GRPO w/ Naive Reuse` 在早期阶段比单次使用基线收敛更快，但它呈现出一种普遍的失败模式：在初期性能提升之后，往往尚未达到单次使用基线的最终性能，其表现便会出现严重退化。相比之下，==`GRPO w/ DGG` 在所有设置下既保留了早期阶段的加速效果，又避免了此类崩塌现象==。这与我们在第 4 节（Section 4）的分析相一致：通过将 `lm_head` 梯度范数作为策略偏移（policy shift）的信号进行监控（Theorem 2），DGG 在有害更新影响优化器状态之前便将其丢弃，从而解决了样本复用的主要失效模式。",
+        "图 2：在两个大语言模型（LLM）和四类任务上的性能对比。`GRPO w/ Naive Reuse` 在每个批次上使用固定次数的更新，其数值等于 DGG 的最大复用次数。灰色虚线标出了 `GRPO (Single-Use Rollout)` 的收敛性能（取最后五个检查点的平均值），作为衡量样本效率的参考基准。观察结果：==DGG 消除了朴素样本复用的不稳定性，在显著提升样本效率的同时，还带来了最终性能的适度提升==。",
+        "**DGG 在不牺牲最终性能的前提下，显著提升了样本效率与挂钟时间效率。** 图 2 表明，在全部 16 项设置中，`GRPO w/ DGG` 均稳定地以大幅减少的 RL 步数达到了单次使用基线的收敛性能。表 1 从总训练开销的角度进一步量化了这些收益：==相比单次使用基线，DGG 实现了 2.00×–2.93× 的 rollout 加速以及 1.31×–2.14× 的挂钟时间加速==。此外，DGG 在最终性能上也较单次使用基线取得了适度提升，这表明安全的样本复用不仅能加速训练，还有助于模型收敛到略优的解。",
+        "**DGG 的收益能够跨模型规模和任务领域泛化。** 上述改进在来自 Qwen 家族不同代际的两个大语言模型（Qwen3-4B 与 Qwen2.5-7B）以及涵盖数学推理和三种智能体设置（检索增强问答、ALFWorld 与 WebShop）的四个代表性任务领域中均保持一致。这种普适性与……（本句跨页未完）",
+        "图 3：在 Qwen2.5-7B-Instruct（Math500）上对不同监控信号的对比。红色虚线标示了 GRPO w/ Naive Reuse 发生训练崩溃的起始时刻。观察结果：尽管 KL 散度、裁剪率（clip ratio）和全局梯度范数均缺乏明确的崩溃信号，但 ==`lm_head` 梯度范数在崩溃时呈现出尖锐的峰值==，成为一个可靠的指示器，从经验上验证了我们的结构梯度不对称性（Theorem 1）与散度下界（Theorem 2）。",
+        "图 4：固定复用机制与自适应复用机制的对比。观察结果：在多个复用步数设置下，自适应机制的表现均持续优于所有固定复用对照方案。",
+        "图 5：在 Qwen3-4B-Instruct（Math500）上针对 DGG 超参数 $\\tau$ 与 $K$ 的敏感性分析。注：$K = 1$ 退化为单次使用基线（single-use baseline）。观察结果：在绝大多数设置下，DGG 均取得了优于单次使用基线的性能。",
+        "……与我们在第 4 节中的观察相吻合，即 DWD 现象广泛存在于各类 LLM 架构与任务之中，这为 DGG 的广泛适用性提供了坚实的理论依据。"
+      ]
+    },
+    {
+      "heading": "6.3 分析与讨论 / Analysis and Discussion",
+      "pageHint": 9,
+      "paragraphs": [
+        "在证明了 DGG 的有效性之后，我们进一步考察其设计中的三个关键方面：选择 `lm_head` 梯度范数作为监控信号的原因、自适应门控相对于固定复用替代方案的优势，以及设置其超参数的实用指南。",
+        "与其他监控信号的对比。图 3 评估了四种候选监控信号：$\\pi_\\theta$ 与 $\\pi_{\\text{old}}$ 之间的 KL 散度、裁剪率（clip ratio）、全局梯度范数以及 `lm_head` 梯度范数。KL 散度、裁剪率和全局梯度范数在崩溃起始时刻均未能表现出明显的峰值，而 ==`lm_head` 梯度范数则呈现出与崩溃起始时刻精确同步的尖锐且尺度合理的峰值==。这一观察结果直接印证了我们在第 4 节建立的理论框架：`lm_head` 梯度范数具有结构局部性（Theorem 1），并给出了策略散度的一个下界（Theorem 2），从而为将其选作 DGG 的监控信号提供了充分依据。",
+        "固定复用机制与自适应复用机制的对比。追求稳定性的一种自然基线方案是手动调优一个保守的固定复用机制。图 4 将 DGG 与 $K \\in \\{1, 2, 3, 4\\}$ 的固定复用变体进行了对比。固定复用暴露出一个根本性的权衡：较小的复用次数能够维持稳定性但限制了样本效率，而较大的复用次数虽能加速早期收敛却会引发崩溃。相比之下，DGG 基于 `lm_head` 梯度动态调节复用，在继承激进复用早期加速优势的同时，通过实时门控维持了稳定性。因此，DGG 持续优于所有固定复用对照方案，==从而解决了固定复用中固有的稳定性与效率之间的权衡困境==。",
+        "敏感性分析与实用建议。DGG 引入了两个超参数：异常阈值 $\\tau$ 与最大复用次数 $K$，其中 $K = 1$ 退化为单次使用基线。如图 5 所示，$\\tau \\in \\{0.1, 0.5, 1.0\\}$ 均取得了优于单次使用基线的性能，且误调 $\\tau$ 的代价是不对称的：过小的 $\\tau$ 仅会牺牲少数几次复用步数，仍能超越单次使用基线；而过大的 $\\tau$ 则会放行有害梯度并导致性能下降。因此，我们建议从候选集合 $\\{0.1, 0.5, 1.0\\}$ 中选取 $\\tau$，并偏向较小一端。对于 $K$，所有 $K \\ge 2$ 的设置均优于单次使用基线，且 $K \\in \\{4, 6, 8\\}$ 之间的差异微乎其微。由于更大的 $K$ 会带来更高的最坏情况计算开销，==我们推荐将 $K = 4$ 作为实用的默认值==。"
+      ]
+    },
+    {
+      "heading": "7 结论与局限性 / Conclusion and Limitations",
+      "pageHint": 10,
+      "paragraphs": [
+        "我们识别出了 DWD 现象：==RLVR 中的样本复用崩溃是由有害梯度在 `lm_head` 处结构性集中所驱动的==。我们证明了该梯度范数构成了策略散度的下界，从而实现了对灾难性偏移的实时检测。基于此，我们提出了 DGG，在优化器更新前拦截异常更新，在不损失性能的前提下显著提升了推理与智能体任务的样本效率。然而，我们的分析聚焦于 GRPO 目标函数。未来工作将研究标准 PPO，以确定在价值网络崩溃（value network collapse）时，`value_head` 处是否也会出现类似的结构性散度现象。"
+      ]
+    }
+  ]
+}

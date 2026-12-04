@@ -1,0 +1,197 @@
+{
+  "id": "2603.01714",
+  "titleZh": "TopoCurate：面向工具调用智能体训练的交互拓扑建模",
+  "takeaways": [
+    "提出 ==TopoCurate==，将同题多次尝试映射为==语义商拓扑有向无环图==。",
+    "SFT 结合反思恢复、语义效率与多样性筛选，在 BFCLv3 与 Tau2 上==平均提升 4.2%==。",
+    "RL 基于错误分支比与策略异质性选任务以放大梯度信噪比，==平均提升 6.9%==。"
+  ],
+  "bodyPages": 9,
+  "fullText": true,
+  "sections": [
+    {
+      "heading": "TopoCurate：面向工具使用智能体训练的交互拓扑建模 / TopoCurate: Modeling Interaction Topology for Tool-Use Agent Training",
+      "pageHint": 1,
+      "paragraphs": [
+        "Jinluan Yang^1*，Yuxin Liu^2*，Zhengyu Chen^2*，Chengcheng Han^2*，Yueqing Sun^2，Qi Gu^2，Hui Su^2，Xunliang Cai^2，Fei Wu^1，Kun Kuang^1",
+        "^1 浙江大学（Zhejiang University）；^2 美团 LongCat（Meituan LongCat）；联系邮箱：yangjinluan@zju.edu.cn。* 表示同等贡献，通讯作者为 Qi Gu 与 Kun Kuang。"
+      ]
+    },
+    {
+      "heading": "摘要 / Abstract",
+      "pageHint": 1,
+      "paragraphs": [
+        "工具使用智能体的训练通常依赖基于结果的筛选方式：在成功轨迹上进行监督微调（SFT），并在按通过率（pass-rate）挑选的任务上进行强化学习（RL）。然而，这种范式忽视了交互动态——成功轨迹可能缺乏错误恢复机制或存在冗余，而通过率也无法将具有结构信息量的任务与平凡任务区分开来。为弥补这一不足，我们提出了 TopoCurate，这是一种感知交互的框架，==将范式从线性结果筛选转向拓扑交互建模==。通过将同一任务下的多次尝试推演轨迹（multi-trial rollouts）投影到统一的语义商拓扑（semantic quotient topology）中，我们构建了一个结构化流形，显式刻画了工具调用与环境响应之间成功路径与失败路径的分化。借助这一表征，我们引入了一种双路选择机制：在 SFT 阶段，我们优先选择展现出反思性恢复、语义效率和策略多样性的轨迹，以缓解协变量偏移与模式坍缩；在 RL 阶段，我们筛选具有高错误分支比例与策略异质性的任务，通过最大化梯度信噪比（Signal-to-Noise Ratio）来解决稀疏奖励场景下的信号消失问题。在 BFCLv3 与 Tau2 Bench 上的评估表明，==TopoCurate 相较现有最优基线分别取得了 4.2%（SFT）与 6.9%（RL）的稳定提升==。",
+        "关键词：工具使用智能体（Tool-use Agent）、数据筛选（Data Curation）、拓扑建模（Topological Modeling）"
+      ]
+    },
+    {
+      "heading": "1 引言 / Introduction",
+      "pageHint": 1,
+      "paragraphs": [
+        "智能体智能（agentic intelligence）的兴起，推动大语言模型（LLMs）的范式从静态文本生成转向主动参与与环境之间的多轮次工具交互（Team et al., 2025a; Liu et al., 2025; Yang et al., 2025a; Team et al., 2026）。因此，无论是通过监督微调（SFT）还是强化学习（RL），智能体训练的效果都严格受限于交互数据的结构质量（Team et al., 2025b）。然而，当前主流范式（Li et al., 2025b; Xu et al., 2025b; Yang et al., 2025b）仍主要以线性结果为中心：SFT 轨迹依据二元成功与否进行筛选，而 RL 任务则基于孤立轨迹的通过率阈值来挑选。尽管这类指标具有良好的可扩展性，但它们在本质上对交互动态缺乏洞察（Gooding and Grefenstette, 2025），将推理过程视为扁平的线性链条，从而掩盖了决定稳健智能体能力的关键结构化依赖关系——例如错误恢复与状态转移。",
+        "这种对结果的依赖在数据选择与学习价值之间造成了严重的错位，我们将这一现象称为==结果等价幻觉（Outcome Equivalence Illusion）==。我们的拓扑分析揭示了两大核心缺陷：（i）SFT 选择偏差（SFT Selection Bias）：标准的结果筛选不加区分地挑选成功轨迹，忽视了过程的稳健性、效率与策略多样性。这会用简单路径稀释关键的错误恢复模式（Lan et al., 2025），同时冗余循环与同质化解法也会降低训练价值（Zhu et al., 2025）。结果导致智能体遭受协变量偏移、语义低效与模式坍缩（Yan et al., 2026），过拟合于狭窄的行为模式。（ii）RL 梯度消失（RL Gradient Vanishing）：在稀疏奖励的 RL 中，具有相同通过率的任务掩盖了截然不同的结构化训练潜力。产生同质化推演轨迹的任务（即无论动作如何变化，结果均相同）会产生趋近于零的策略梯度（低 Advantage）。相比之下，具有结构分岔的任务——即鲜明的决策边界导致结果分化——能够提供高对比度信号，从而带来用于高效优化的高信噪比（SNR）。",
+        "这一幻觉的根源在于当前主流的对轨迹的线性、孤立视角。独立评估每条推演轨迹会掩盖定义稳健智能体行为的潜在结构——包括分支点、恢复路径与状态收敛。为打破这一幻觉，我们提出了 TopoCurate 框架，将范式从线性结果筛选转向拓扑交互建模。==我们的核心创新在于超越对单条轨迹的孤立分析，将来自同一任务的多次尝试推演轨迹投影到统一的语义拓扑中==。通过跨次尝试合并语义等价的“动作—观测”（action-observation）状态，我们将稀疏的线性轨迹森林转化为结构化的全局流形——即有向无环图（DAG）。该拓扑显式地可视化了成功路径与失败路径之间的分化，并提高了访问统计的密度，从而首次实现了对交互过程质量的严谨定量分析。",
+        "依托这一拓扑表征，我们引入了一种原理清晰的双路选择机制：针对 SFT，我们定义了反思性恢复（Reflective Recovery，优先考量错误纠正）、语义效率（Semantic Efficiency，惩罚冗余）以及分布多样性（Distributional Diversity，对抗模式坍缩）等拓扑指标，以筛选出逼近稳健、富有策略性的专家策略的数据集。针对 RL，我们提出了错误分支比例（Error Branch Ratio）与策略异质性（Strategic Heterogeneity）指标，通过优先选择具有高结构复杂度与多样化有效解的任务来最大化梯度 SNR，从而直接解决信号消失问题。",
+        "本文的主要贡献包含以下三个方面：",
+        "• 我们提出了 TopoCurate 框架，将智能体数据筛选从基于结果的过滤转向拓扑交互建模。通过将线性推演轨迹投影到语义商拓扑中，我们为刻画结果指标所忽略的交互过程提供了严谨的形式化方法。",
+        "• 我们设计了一套在学习动力学上具有理论依据的拓扑驱动双路选择机制。针对 SFT，我们引入反思性恢复、语义效率与分布多样性，以缓解协变量偏移与模式坍缩；针对 RL，我们提出基于错误分支比例与策略异质性的结构化任务选择方法，通过优先选取具有关键决策边界的任务来最大化梯度 SNR。",
+        "• 在 BFCLv3 与 Tau2 bench 上的大量实验一致验证了所提方法的有效性，==相较现有最优基线，在 SFT 与 RL 上分别取得了 4.2% 与 6.9% 的平均性能提升==。"
+      ]
+    },
+    {
+      "heading": "2.1 工具使用数据合成与筛选 / Tool Use Data Synthesis and Selection",
+      "pageHint": 2,
+      "paragraphs": [
+        "多智能体仿真（Multi-Agent Simulation, MAS）是当前工具使用数据合成的主流范式（Zhang et al., 2025a），涵盖了从社会仿真（Tang et al., 2025）到基于委员会验证（Prabhakar et al., 2025）等多种方法。尽管诸如 Kimi K2（Team et al., 2025a）和 Simia（Li et al., 2025b）等系统扩展了 MAS 的规模或模拟了环境反馈，但其数据筛选仍然停留在启发式且以结果为中心的层面。例如 APIGen-MT（Prabhakar et al., 2025）和 Simia（Li et al., 2025b）等流水线依赖终端校验或基于规则的过滤，将轨迹视为扁平序列（Xu et al., 2025a）；类似地，MUA（Zhao et al., 2025）也仅依据通过率挑选 RL 任务。尽管 ToolPRM（Lin et al., 2025）和 ToolPRMBench（Li et al., 2026）等工作采用了细粒度的过程监督，但它们侧重于优化搜索或奖励模型，而非从根本上评估训练数据的质量。因此，现有范式忽视了交互拓扑——即其中的结构性决策点与错误恢复过程——无法将稳健的过程质量与随机偶然的成功区分开来（Zhang et al., 2026）。相比之下，我们的 TopoCurate 框架通过转向感知过程的拓扑建模填补了这一空白，==无需借助外部奖励模型，即可显式筛选出在 SFT 与 RL 中均能最大化结构化学习价值的数据==。"
+      ]
+    },
+    {
+      "heading": "2.2 工具使用评测 / Tool-Use Evaluation",
+      "pageHint": 2,
+      "paragraphs": [
+        "工具使用智能体的评测已经从静态语法检查发展到动态多轮交互。诸如 BFCL（Yan et al., 2024）和 ACEBench（Chen et al., 2025a）等基准重点评估多步工具调用与错误纠正能力。Tau-Bench（Yao et al., 2024）及其后续版本 $\\tau^2$-bench（Barres et al., 2025）模拟了用户与智能体动作共同推动状态演化的双控环境，用于检验复杂领域下的策略遵循能力。与此同时，评测指标也从贪心准确率（Pass@1）转向了分布稳健性（Pass@k）（Yu, 2025; Li et al., 2025b）。==Pass@k 衡量了智能体在随机搜索空间中发现多样化有效解的能力==，而在本文中，它被用作策略……（待下页续）",
+        "异质性——表明模型是否已经学会了多条求解路径，而非仅仅过拟合于单一行为。"
+      ]
+    },
+    {
+      "heading": "3 预备知识 / Preliminaries",
+      "pageHint": 3,
+      "paragraphs": [
+        "在本节中，我们将多轮工具使用过程形式化为一个序贯决策问题，并明确将 SFT 与 RL 训练的数据选择作为我们的优化目标。"
+      ]
+    },
+    {
+      "heading": "3.1 多轮智能体工具使用的定义 / Definition of Multi-Turn Agentic Tool Use",
+      "pageHint": 3,
+      "paragraphs": [
+        "**交互过程（Interaction Process）。** 我们将工具使用智能体与环境之间的交互建模为一个部分可观测马尔可夫决策过程（Partially Observable Markov Decision Process，Kurniawati, 2022）。将任务定义为三元组 $T = (q, C, E)$，其中 $q$ 表示用户意图，$C$ 代表上下文，$E$ 为评估协议。在每个时间步 $t$，智能体接收到一个观测 $o_t$，并生成一个动作单元 $z_t = (r_t, a_t)$，它由内部推理 $r_t$（例如思维链 Chain-of-Thought）和结构化工具动作 $a_t$ 组成。交互历史记为 $h_t = (T, z_1, o_1, \\dots, z_{t-1}, o_{t-1})$。其目标是学习一个能够最大化任务成功率的策略 $\\pi_\\theta(z_t \\mid h_t)$。",
+        "**交互轮次与语义拓扑（Interaction Turns and Semantic Topology）。** 为了对智能体-环境反馈闭环进行建模，我们将一个完整的交互轮次定义为 $\\hat{z}_t = (r_t, a_t, o_t)$，包含智能体的推理、动作以及环境观测。为了刻画任务的潜在结构，我们在完整轮次空间 $\\hat{Z}$ 上定义了一种语义等价关系。若两个轮次 $\\hat{z}_i$ 与 $\\hat{z}_j$ 的动作和观测在语义上相似，表明它们代表相同的逻辑状态，则认为二者等价。这一关系诱导出一种商结构（quotient structure），==将分散的线性轨迹压缩为统一的有向无环图（DAG），其中节点表示语义等价行为的簇==。"
+      ]
+    },
+    {
+      "heading": "3.2 智能体工具使用的数据选择 / Data Selection for Agentic Tool Use",
+      "pageHint": 3,
+      "paragraphs": [
+        "我们考虑一个包含大规模任务池 $Q_{\\text{pool}}$ 与一组合成轨迹的场景。我们的目标是筛选高质量子集，以优化智能体的性能。",
+        "**面向 SFT 的轨迹选择（Trajectory Selection for SFT）。** 设 $D_{\\text{pool}} = \\{ (T_i, \\tau_{i,j}) \\}$ 为包含每个任务多条候选轨迹的数据集。数据选择问题旨在在预算约束 $B$ 下寻找一个子集 $D_{\\text{select}} \\subset D_{\\text{pool}}$（由权重 $w_{i,j} \\in [0, 1]$ 表示），以最大化验证集性能：\n$$\\max_{w} \\mathbb{E}_{(T,\\tau) \\in D_{\\text{val}}} \\left[ R(\\tau \\mid \\pi_{\\theta^*}) \\right] \\quad \\text{s.t.} \\quad \\theta^* = \\arg\\min_{\\theta} \\sum_{i,j} w_{i,j} \\mathcal{L}_{\\text{SFT}}(\\pi_\\theta, \\tau_{i,j}), \\quad \\sum_{i,j} w_{i,j} \\le B. \\quad (1)$$",
+        "**局限性（Limitations）。** 传统过滤方法直接设定 $w_{i,j} = \\mathbb{I}[R(\\tau_{i,j}) = 1]$。然而，这种基于线性结果的方法忽略了交互拓扑，可能导致模型坍塌（model collapse）与协变量偏移（covariate shift）——例如，一条成功的轨迹仍可能包含冗余循环、缺乏错误恢复机制，或仅代表一条狭隘的求解路径（详细讨论见附录 C.2）。我们的目标是导出一种==能够调和执行最优性与过程鲁棒性、语义效率以及策略多样性的拓扑先验 $w_{i,j}$==。",
+        "**面向 RL 的任务选择（Task Selection for RL）。** 该目标旨在筛选一个子集 $Q_{\\text{RL}} \\subset Q_{\\text{pool}}$，以最大化梯度效率。采用群组相对策略优化（Group Relative Policy Optimization, GRPO）作为训练算法，策略通过在每个任务上采样一组 $K$ 条轨迹，并按照公式 (2) 最大化相对优势来进行更新，其中 $\\hat{A}(\\tau_k)$ 是由稀疏结果奖励计算得到的标准化优势：\n$$J(\\theta) = \\mathbb{E}_{T \\sim P_{\\text{select}}(T)} \\mathbb{E}_{\\{\\tau_{1:K}\\} \\sim \\pi_\\theta(\\cdot \\mid T)} \\left[ \\frac{1}{K} \\sum_{k=1}^{K} \\frac{\\pi_\\theta(\\tau_k)}{\\pi_{\\text{old}}(\\tau_k)} \\hat{A}(\\tau_k) \\right] \\quad (2)$$",
+        "**局限性（Limitations）。** 标准方法仅依据通过率（pass rates）来定义 $P_{\\text{select}}(T)$，但这忽略了结构层面的训练潜力。产生同质化采样轨迹（homogeneous rollouts）的任务会导致优势消失（$\\hat{A} \\approx 0$），仅提供极少的梯度信息（即低信噪比 SNR；详细讨论见附录 C.3）。我们的框架构建 $P_{\\text{select}}(T)$，==优先选择具有高错误分支比（Error Branch Ratio）与高策略异质性（Strategic Heterogeneity）的任务，从而在拓扑结构内最大化策略梯度的对比信号==。"
+      ]
+    },
+    {
+      "heading": "4.1 概述 / Overview",
+      "pageHint": 3,
+      "paragraphs": [
+        "如图 1 所示，我们提出的框架分为三个系统性阶段运行：(i) **拓扑建模（Topological Modeling，第 4.2 节）**：我们将原始交互轮次聚合为一个有向无环图（DAG），==通过工具动作与环境观测共同定义状态，从而揭示每个状态的成功潜力（Success Potential）==；(ii) **面向 SFT 的轨迹选择（Trajectory Selection for SFT，第 4.3 节）**：我们摒弃简单的结果过滤，而是基于三项拓扑过程指标——反思恢复性（Reflective Recovery，韧性）、语义效率（Semantic Efficiency，经济性）与策略多样性（Strategic Diversity，探索性）——来筛选轨迹，以蒸馏出鲁棒的专家策略；(iii) **面向 RL 的任务选择（Task Selection for RL，第 4.4 节）**：我们优先选取展现出高结构复杂性的任务。通过筛选具有高错误分支比和策略异质性的任务，我们挑选出能够提供清晰决策边界与多样化求解路径的任务，从而在稀疏奖励设定下最大化训练效率。",
+        "图 1：TopoCurate 框架概览。我们的方法分三个阶段运行：（左）拓扑建模通过动作-观测二元组定义状态并聚合语义等价轮次，==将互不连通的采样轨迹转化为统一的状态转移图==；（中）面向 SFT 的轨迹选择应用三项过程感知指标——反思恢复性（韧性）、语义效率（经济性）和策略多样性（探索性）——来对高质量轨迹进行优先级排序；（右）面向 RL 的任务选择利用错误分支比和策略异质性评估任务，以筛选出结构复杂、能够最大化梯度效率的任务。"
+      ]
+    },
+    {
+      "heading": "4.2 基于商拓扑的智能体动态建模 / Modeling Agentic Dynamics via Quotient Topology",
+      "pageHint": 4,
+      "paragraphs": [
+        "与静态推理链不同，智能体的工具使用是由环境的反馈闭环驱动的。尽管智能体输出 $z_t = (r_t, a_t)$，但其语义状态是由动作与环境响应 $o_t$ 共同决定的。为了严谨地评估这一过程，我们将一个完整的交互轮次定义为 $\\hat{z}_t = (r_t, a_t, o_t)$，并==通过商映射 $\\pi : \\hat{Z} \\to V$ 将这些轮次构成的空间 $\\hat{Z}$ 压缩为一个稠密的状态空间 $V$==。",
+        "**为何合并？状态聚合的必要性（Why Merge? The Necessity of State Aggregation）。** 在长程智能体任务中，动作空间具有组合爆炸特性，工具参数的微小差异就会导致互不连通的稀疏森林结构。这种稀疏性阻碍了统计分析。通过定义语义等价关系并合并等价轮次，我们实现了两个关键目标：",
+        "• **用于潜力估计的稠密化（Densification for Potential Estimation）**：将稀疏的访问记录聚合为稠密的节点簇，使我们能够==稳健地估计成功势场（Success Potential Field）$\\Phi(v) = P(\\text{Success} \\mid v)$==。若不进行合并，$\\Phi(v)$ 将退化为二值或处于未定义状态。",
+        "• **揭示因果收敛（Revealing Causal Convergence）**：合并能够揭示由不同路径共同到达的状态。这种“殊途同归（equifinality）”特性揭示了环境底层的因果结构，使我们能够比较到达同一中间状态的不同策略（例如捷径与绕路）的效率。",
+        "**观测驱动的状态抽象（Observation-Driven State Abstraction）。** 一个核心洞察在于，==智能体状态在很大程度上由观测 $o_t$ 所定义==。例如，在零售场景中，`modify_order(id=\"123\")` 会根据 $o_t$ 返回 `\"Success\"` 还是 `\"Error: User Confirmation Required\"` 而导向截然不同的状态。设 $\\text{sim}(\\cdot, \\cdot)$ 表示嵌入向量之间的余弦相似度，我们将等价关系 $\\hat{z}_i \\sim \\hat{z}_j$ 定义为特定视图约束的合取：\n$$\\hat{z}_i \\sim \\hat{z}_j \\iff (\\text{sim}_{\\text{tool}}(a_i, a_j) \\ge \\delta_{\\text{tool}}) \\land (\\text{sim}_{\\text{result}}(o_i, o_j) \\ge \\delta_{\\text{result}}). \\quad (3)$$",
+        "我们采用高性能嵌入模型（例如 jina-embeddings-v2-base-en (Günther et al., 2023) 和 Qwen3-0.6B-Embedding (Zhang et al., 2025b)），并设置默认阈值（$\\delta_{\\text{tool}} \\approx 0.95$，$\\delta_{\\text{result}} \\approx 0.90$），以确保商拓扑（quotient topology）的合理性。更详细的鲁棒性分析见附录 B.3。"
+      ]
+    },
+    {
+      "heading": "4.3 用于 SFT 的拓扑轨迹选择 / Topological Trajectory Selection for SFT",
+      "pageHint": 5,
+      "paragraphs": [
+        "标准的 SFT 过滤会选择所有满足 $R(\\tau) = 1$ 的轨迹，这隐含地假设了轨迹质量呈均匀分布。为求解式 (2) 中定义的约束优化问题，我们提出了==一种利用拓扑信号近似最优权重 $w(\\tau)$ 的第二阶段精筛方法==。",
+        "**指标构建（Metric Formulation）。** 我们推导出三个拓扑信号来量化过程质量：",
+        "• **反思恢复（Reflective Recovery, $S_{\\text{ref}}$）：** 优先选择智能体能够从负反馈中恢复的轨迹（即“骤降—恢复”模式，Dip-Recovery Pattern）。当势能下降（$\\Phi(v_t) \\ll \\Phi(v_{t-1}) - \\epsilon_{\\text{dip}}$）并随后得到恢复时，即发生一次反思事件：\n\n$$S_{\\text{ref}}(\\tau) = \\sum_{t \\in \\text{jumps}} \\frac{\\Phi(v_{t+k}) - \\Phi(v_t)}{k}. \\quad (4)$$\n\n该指标刻画了智能体在双重控制动态（dual-control dynamics）中的韧性。例如，在电信（telecom）任务中，遇到 `Destination Unreachable` 错误但通过重启设备恢复的轨迹会获得较高的 $S_{\\text{ref}}$，而放弃任务的轨迹则会受到惩罚。",
+        "• **语义效率（Semantic Efficiency, $S_{\\text{eff}}$）：** 通过将实际路径长度与图上的测地线距离进行比较，来惩罚冗余循环：\n\n$$S_{\\text{eff}}(\\tau) = \\min_{(u,v) \\in \\text{Convergence}(\\tau)} \\frac{D_G(u, v)}{\\text{len}(\\tau_{u \\to v})}. \\quad (5)$$\n\n该指标起到正则化项的作用。在航空订票场景中，它会惩罚那些在状态未发生改变的情况下针对同一 ID 重复查询 `get_flight_details` 的智能体，从而鼓励简洁高效的信息收集。",
+        "• **分布多样性（Distributional Diversity, $S_{\\text{rare}}$）：** 通过将分支流行度的倒数 $P(v)$ 与局部成功率 $\\text{Acc}(v)$ 加权结合来最大化熵：\n\n$$S_{\\text{rare}}(\\tau) = \\frac{1}{|\\tau|} \\sum_{v \\in \\tau} \\frac{\\text{Acc}(v)}{\\log(1 + P(v))}. \\quad (6)$$\n\n==该指标通过优先保留经过罕见但成功决策分支的轨迹来防止模式坍塌（mode collapse）==，从而确保策略能够学习到多样化的求解策略。",
+        "**轨迹选择策略（Trajectory Selection Strategy）。** 为平衡上述目标，我们将选择权重 $w(\\tau)$ 定义为：\n\n$$w(\\tau) = \\lambda_{\\text{ref}} \\cdot \\tilde{S}_{\\text{ref}}(\\tau) + \\lambda_{\\text{rare}} \\cdot \\tilde{S}_{\\text{rare}}(\\tau) + \\lambda_{\\text{eff}} \\cdot \\tilde{S}_{\\text{eff}}(\\tau), \\quad (7)$$\n\n其中 $\\tilde{S}$ 表示归一化分数（在候选池内通过 z-score 标准化计算），$\\{\\lambda_{\\text{ref}}, \\lambda_{\\text{rare}}, \\lambda_{\\text{eff}}\\}$ 为控制各指标相对重要性的超参数。我们依据综合得分 $w(\\tau)$ 选择轨迹，以确保在鲁棒性、多样性与效率之间取得均衡表征。详细的超参数敏感性分析见附录 B.4。"
+      ]
+    },
+    {
+      "heading": "4.4 用于 RL 的拓扑任务选择 / Topological Task Selection for RL",
+      "pageHint": 5,
+      "paragraphs": [
+        "仅基于通过率（pass rate）的标准任务选择方法忽略了结构复杂度。为此，我们提出一种拓扑驱动的任务选择机制。",
+        "**指标构建（Metric Formulation）。** 我们从以下两个维度评估每个任务解空间的结构复杂度：",
+        "• **错误分支比例（Error Branch Ratio, $V_{\\text{struct}}$）：** 导致失败的决策分支（即势能降至阈值 $\\epsilon_{\\text{fail}}$ 以下）所占的比例，用于表征对比难度：\n\n$$V_{\\text{struct}}(T) = \\frac{1}{|B|} \\sum_{v \\in B} \\frac{|\\{u \\in \\text{children}(v) : \\Phi(u) < \\epsilon_{\\text{fail}}\\}|}{|\\text{children}(v)|}. \\quad (8)$$\n\n较高的 $V_{\\text{struct}}$ 标志着关键决策节点的存在。在零售“Modify Order（修改订单）”任务中，状态在 `check_status` 节点发生分岔：遵循“Shipped（已发货）”状态会通向成功，而忽略该状态则会触发不可逆的失败分支。==这种鲜明的对比能够为策略遵循提供高保真度的梯度信号==。",
+        "• **策略异质性（Strategic Heterogeneity, $V_{\\text{div}}$）：** 即唯一链比例（Unique Chain Ratio, UCR），用于衡量有效且互异的工具调用序列数量。较高的 UCR 意味着存在多种有效的工作流，有助于防止模式坍塌：\n\n$$V_{\\text{div}}(T) = \\frac{|\\{\\tau : R(\\tau) = 1\\}|}{|\\{\\tau : \\text{sampled}\\}|}. \\quad (9)$$\n\n例如，一个航班改签请求可以通过两条不同的拓扑路径来解决：直接调用 `modify_flight`，或依次组合调用 `cancel` 与 `book`。在这类任务上进行训练能够培养策略的可塑性与泛化能力。",
+        "表 1：基线方法对比。所有方法均从基于结果的过滤起步；TopoCurate 进一步通过拓扑指标进行精筛。\n\n| 方法（Method） | 轨迹选择（SFT） | 任务选择（RL） |\n| :--- | :--- | :--- |\n| APIGEN-MT (Prabhakar et al., 2025) | 结果过滤 ($r = 1$) | N/A |\n| MUA (Zhao et al., 2025) | 结果过滤 ($r = 1$) | 通过率（Pass Rate） |\n| Simia-Tau (Li et al., 2025b) | 结果过滤 ($r = 1$) | N/A |\n| TopoCurate (Ours) | 结果过滤 ($r = 1$) $\\downarrow$ 拓扑精筛（$S_{\\text{ref}}, S_{\\text{eff}}, S_{\\text{rare}}$） | 通过率 $\\downarrow$ 拓扑精筛（$V_{\\text{struct}}, V_{\\text{div}}$） |",
+        "**任务选择策略（Task Selection Strategy）。** 我们构造如下任务采样分布 $P_{\\text{select}}(T)$，以偏向结构丰富度高的任务：\n\n$$P_{\\text{select}}(T) \\propto \\exp\\left(\\frac{V_{\\text{struct}}(T) + \\alpha V_{\\text{div}}(T)}{T}\\right), \\quad (10)$$\n\n其中 $\\alpha$ 为平衡系数，$T$ 为温度参数。"
+      ]
+    },
+    {
+      "heading": "5.1 实验设置 / Experimental Setup",
+      "pageHint": 6,
+      "paragraphs": [
+        "**基座模型（Backbones）。** 我们选用 Qwen3 系列 (Yang et al., 2025a)（思考模式 / thinking mode，参数规模从 8B 扩展至 32B）作为基础基座模型。",
+        "**种子数据构建（Seed Data Construction）。** 我们采用基于 APIGen-MT (Prabhakar et al., 2025) 流程改造、并针对 Tau2 Environment 定制的管线来构建初始数据池。任务按 Qwen3-32B 的通过率进行分层：基础任务（高通过率）通过 Claude-4.5-Sonnet (Anthropic, 2024) 蒸馏为专家轨迹，作为 SFT 数据池的种子；而复杂任务（中等通过率）则保留用于 RL 数据池。关键在于，这一生成过程仅建立了一个原始候选集，随后会应用 TopoCurate 来筛选 SFT 轨迹和 RL 任务。更多细节见附录 B.1。",
+        "**基线方法（Baselines）。** 我们选取了与 $\\tau$-bench 环境相关的基线方法：(i) APIGEN-MT (Prabhakar et al., 2025)，采用 LLM 委员会验证成功轨迹；(ii) MUA (Zhao et al., 2025)，通过结果过滤选择轨迹；以及 (iii) Simia-Tau (Li et al., 2025b)，应用基于规则的后验证来保证正确性。尽管所有方法都将基于结果的过滤作为首要选择标准，==TopoCurate 采用了两阶段精筛机制（表 1）==。在沿用前人工作完成初步结果过滤后，我们从候选集中构建商拓扑，并应用过程感知指标（SFT 阶段使用 $S_{\\text{ref}}, S_{\\text{eff}}, S_{\\text{rare}}$；RL 阶段使用 $V_{\\text{struct}}, V_{\\text{div}}$）来筛选具有高结构质量的数据。这一设计严格分离并凸显了拓扑筛选的贡献，同时验证了其灵活性。",
+        "**评估基准（Evaluation Benchmarks）。** 我们在两个极具挑战性的基准上评估方法性能：(i) Tau2 Bench（域内评估，In-Domain）：对于每项测试，我们进行 8 次重复试验以计算 pass@1、pass@4 和 pass@8，从而实现稳定评估；以及 (ii) BFCL v3 Multi-Turn（域外评估，Out-of-Domain），即伯克利函数调用排行榜（Berkeley Function Calling Leaderboard），我们保持与基线方法 (Zhao et al., 2025) 相同的设置，以评估模型在未见过 API 和长程交互上的泛化能力。此外，我们还在附录 B.6 中报告了在更先进的 BFCL v4 上的结果，以进一步验证本方法的有效性。"
+      ]
+    },
+    {
+      "heading": "5.2 主要结果 / Main Results",
+      "pageHint": 6,
+      "paragraphs": [
+        "得益于拓扑精筛，TopoCurate 能够持续取得优于以往方法的性能与泛化能力。如表 2 所示，我们的实证评估证实，==TopoCurate 在域内（in-domain）和域外（OOD）基准上均全面超越领先基线，持续刷新最优性能（SOTA）==。具体而言：(i) **相对于域内基线的优势：** 尽管与 APIGen-MT 和 Simia-Tau 共享相同的 $\\tau$-bench 生成环境，TopoCurate-SFT 在所有领域均取得了更高的 Pass@1 分数。这验证了我们的核心前提：==由拓扑丰富度所定义的数据质量比单纯的生成数量更为重要==。通过过滤冗余或虚假轨迹，TopoCurate 提炼出更致密的训练信号，从而能够从更少的样本中实现鲁棒学习；(ii) **向 OOD 任务的泛化能力：** 在 BFCL v3 基准上，我们的方法展现出更优异的泛化性能（例如更低的参数遗漏率），表明从拓扑筛选数据中学到的推理原语能够迁移至未见过的 API，而非仅仅是特定领域的启发式规则。",
+        "**Pass@k 分析与缩放行为（Pass@k Analysis and Scaling Behavior）。** 我们评估了不同采样预算下的 Pass@k 性能（图 2），以验证 TopoCurate 的鲁棒性。主要发现包括：(i) **更强的内在能力（Superior Intrinsic Capability）。** TopoCurate-SFT 在所有领域均取得了显著更高的 Pass@1 基线表现。==对于 32B 模型，相较于基座模型的提升分别达到 +23%（Airline：0.53 vs. 0.43）、+17%（Retail：0.62 vs. 0.53）以及 +116%（Telecom：0.54 vs. 0.25）==。8B 模型上也呈现出类似的提升（Air-[注：此处为第 6 页末尾原文截断]",
+        "表 2：Tau2 Bench（IID）与 BFCL v3 Multiturn（OOD）上的性能对比。模型均在 Tau2 环境中训练。灰色行表示 TopoCurate 变体。加粗表示最优结果。",
+        "| 模型 | Tau2 Bench (IID) Airline | Tau2 Bench (IID) Retail | Tau2 Bench (IID) Telecom | BFCL V3 Multiturn (OOD) Base | BFCL V3 Multiturn (OOD) Long Context | BFCL V3 Multiturn (OOD) Miss Func | BFCL V3 Multiturn (OOD) Miss Param |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| **32B 规模模型** | | | | | | | |\n| Qwen3-32B-Thinking | 0.435 | 0.525 | 0.248 | 0.340 | 0.210 | 0.155 | 0.245 |\n| APIGen-MT-SFT | 0.347 | 0.592 | 0.202 | 0.375 | 0.215 | 0.175 | 0.205 |\n| MUA-SFT | 0.311 | 0.582 | 0.193 | 0.350 | 0.195 | 0.210 | 0.285 |\n| MUA-RL | 0.454 | 0.673 | 0.283 | 0.420 | 0.215 | 0.200 | 0.300 |\n| TopoCurate-SFT (w/o Topology) | 0.483 | 0.591 | 0.521 | 0.410 | 0.235 | 0.125 | 0.245 |\n| TopoCurate-SFT | 0.526 | 0.623 | 0.539 | 0.430 | 0.265 | 0.135 | 0.295 |\n| TopoCurate-RL (w/o Topology) | 0.531 | 0.643 | 0.721 | 0.450 | 0.245 | 0.165 | 0.260 |\n| TopoCurate-RL | 0.558 | 0.687 | 0.784 | 0.480 | 0.295 | 0.225 | 0.325 |\n| **8B 规模模型** | | | | | | | |\n| Qwen3-8B-Thinking | 0.297 | 0.389 | 0.244 | 0.230 | 0.135 | 0.045 | 0.135 |\n| APIGen-MT-SFT | 0.229 | 0.491 | 0.126 | 0.245 | 0.140 | 0.050 | 0.170 |\n| MUA-SFT | 0.160 | 0.314 | 0.090 | 0.240 | 0.100 | 0.110 | 0.165 |\n| MUA-RL | 0.190 | 0.498 | 0.218 | 0.210 | 0.110 | 0.115 | 0.150 |\n| Simia-Tau-SFT | 0.395 | 0.522 | 0.145 | 0.045 | 0.020 | 0.005 | 0.080 |\n| Simia-Tau-RL | 0.405 | 0.529 | 0.156 | 0.040 | 0.025 | 0.015 | 0.075 |\n| TopoCurate-SFT (w/o Topology) | 0.436 | 0.500 | 0.418 | 0.265 | 0.135 | 0.075 | 0.150 |\n| TopoCurate-SFT | 0.445 | 0.529 | 0.435 | 0.265 | 0.125 | 0.090 | 0.160 |\n| TopoCurate-RL (w/o Topology) | 0.467 | 0.518 | 0.533 | 0.255 | 0.145 | 0.105 | 0.160 |\n| TopoCurate-RL | 0.481 | 0.545 | 0.595 | 0.295 | 0.160 | 0.135 | 0.180 |",
+        "……line，Retail +33%，Telecom +83%），这表明==拓扑筛选从根本上提升了模型能力，而不仅仅是提高了采样效率==。(ii) 更高预算下的一贯增益。随着采样次数增加（Pass@4、Pass@8），TopoCurate 依然保持优势。在 Telecom（32B）上，TopoCurate 的 Pass@8（0.89）优于 w/o Topology（0.88），并大幅超越基础模型（0.51），这表明可行解路径上的分布质量得到了提升。这些结果验证了拓扑筛选能够蒸馏出鲁棒的专家策略，使其能够在多样化的求解轨迹中实现自适应导航。附录 5 中的进一步证据也印证了这些发现。"
+      ]
+    },
+    {
+      "heading": "5.3 消融实验 / Ablation Studies",
+      "pageHint": 7,
+      "paragraphs": [
+        "用于 SFT 的轨迹选择（Trajectory Selection for SFT）：我们剖析了三个拓扑 SFT 指标各自的贡献（表 3）。移除反思性恢复（Reflective Recovery）会持续导致性能下降，验证了“先跌后升（dip-recovery）”模式对于鲁棒性的关键作用。效率（Efficiency）在 Retail 中发挥着至关重要的作用，移除它会使准确率下降 6.1%（0.529 → 0.468）；而多样性（Diversity）对 Airline 至关重要，移除后准确率下降 5.2%（0.445 → 0.393）。==完整的 TopoCurate 方法协调了这些目标，取得了最高的平均准确率（0.470）==，证实了最优策略必须在鲁棒性、多样性与经济性之间取得平衡；用于 RL 的任务选择（Task Selection for RL）：如表 4 所示，我们观察到基于结构复杂度（$V_{\\text{struct}}$）的过滤是主导因素。具有高错误分支比的任务提供了区分最优动作与关键失败模式所需的对比信号，而这在简单任务中是缺失的。策略异质性（Strategic Heterogeneity，$V_{\\text{div}}$）则起到了至关重要的正则化作用，防止策略过拟合到狭窄的求解路径集合上。"
+      ]
+    },
+    {
+      "heading": "5.4 模型行为与训练动态 / Model Behavior and Training Dynamics",
+      "pageHint": 7,
+      "paragraphs": [
+        "模型行为分析。我们参照附录图 3 从三个行为维度进行分析。(i) 反思（Reflection）：TopoCurate-SFT 智能体展现出显著更高的反思得分，尤其是在 Telecom 中，==反思率从约 0.15 提升至约 0.28==，证实了自我纠错机制的内化；(ii) 效率（Efficiency）：我们观察到智能体从脆弱的简短交互转向了稳健的持续探索。以每次成功所需的轮数（turns per success，越低越好）衡量，我们的方法在各领域均减少了约 0.5–2 轮交互，表明在更高成功率下仍具备更高的效率；(iii) 策略可塑性（Strategic Plasticity）：持续更高的唯一链比率（Unique Chain Ratio）表明，我们的拓扑多样性指标有效缓解了模式坍塌，培养出能够从多样化工具链库中自适应选择的策略。",
+        "图 2：三种设置下的 Pass@k 对比：Qwen3-Instruct 主干模型（Thinking 模式）、基于标准结果过滤数据训练的基线 SFT 模型（w/o Topology）以及我们的 TopoCurate-SFT。结果表明，TopoCurate 在所有领域和模型规模上均始终取得更高的 Pass@k。",
+        "RL 训练动态分析。我们开展了两组对照实验，从训练动态的角度验证拓扑筛选对 SFT 初始化和 RL 任务选择的影响。(i) SFT 初始化。我们在相同的 RL 任务池上比较了来自不同 SFT 检查点（TopoCurate 筛选 vs. 结果过滤）的 RL 训练过程。图 5（左）显示，经拓扑初始化的模型获得了更高的起始奖励（0.29 vs. 0.22）和更优的最终结果（第 60 步时为 0.63 vs. 0.61）。评估准确率（图 4，左）进一步证实了各领域的一致提升；(ii) RL 任务选择。从同一个 SFT 检查点出发，我们比较了经拓扑筛选的任务与均匀采样任务。图 5（右）显示两者起点相近（约 0.25），但训练结果出现分化（==第 60 步时为 0.65 vs. 0.61==）。评估准确率（图 4，右）表明 w/ Topology 在所有领域均持续占优（第 60 步时：Airline 0.545 vs. 0.535；Retail 0.642 vs. 0.632；Telecom 0.565 vs. 0.551）。这两个阶段的实验一致验证了 TopoCurate 的有效性。"
+      ]
+    },
+    {
+      "heading": "5.5 复杂度与鲁棒性分析 / Complexity and Robustness Analysis",
+      "pageHint": 8,
+      "paragraphs": [
+        "我们在附录 C.1 中提供了所引入拓扑建模的复杂度分析。可以观察到，额外增加的 10%–30% 数据筛选时间明显少于基础的结果过滤时间。更重要的是，==与结果过滤相比，RL 任务集可缩减至 75%，从而在取得更优训练性能的同时将 RL 训练时间减少 30%==。此外，附录中还讨论了用于数据筛选的嵌入模型选择与指标权重设置，以进一步增强我们方法的鲁棒性。",
+        "表 3：消融实验（SFT）。各拓扑指标对 Pass@1 准确率的影响（以 Qwen3-8B-Thinking 为主干模型）。“Ref”、“Div”和“Eff”分别表示反思（Reflection）、多样性（Diversity）与效率（Efficiency）。",
+        "| 方法 | Ref | Div | Eff | Tau2 Pass@1 Airline | Tau2 Pass@1 Retail | Tau2 Pass@1 Telecom | Tau2 Pass@1 Avg |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| TopoCurate-SFT (w/o Topology) | × | × | × | 0.436 | 0.500 | 0.418 | 0.451 |\n| w/o Reflection | × | ✓ | ✓ | 0.436 | 0.510 | 0.422 | 0.456 |\n| w/o Diversity | ✓ | × | ✓ | 0.393 | 0.472 | 0.428 | 0.431 |\n| w/o Efficiency | ✓ | ✓ | × | 0.401 | 0.468 | 0.435 | 0.435 |\n| TopoCurate-SFT (Ours) | ✓ | ✓ | ✓ | 0.445 | 0.529 | 0.435 | 0.470 |",
+        "表 4：消融实验（RL）。各拓扑指标对 Pass@1 准确率的影响（以 Qwen3-32B-Thinking 为主干模型）。“Struct”和“Div”分别表示错误分支比（Error Branch Ratio）与策略异质性（Strategic Heterogeneity）。",
+        "| 方法 | Struct | Div | Tau2 Pass@1 Airline | Tau2 Pass@1 Retail | Tau2 Pass@1 Telecom | Tau2 Pass@1 Avg |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| TopoCurate-RL (w/o Topology) | × | × | 0.531 | 0.643 | 0.721 | 0.632 |\n| w/o Structure | × | ✓ | 0.542 | 0.661 | 0.748 | 0.650 |\n| w/o Diversity | ✓ | × | 0.547 | 0.668 | 0.756 | 0.657 |\n| TopoCurate-RL (Ours) | ✓ | ✓ | 0.558 | 0.687 | 0.784 | 0.676 |"
+      ]
+    },
+    {
+      "heading": "6 结论 / Conclusion",
+      "pageHint": 9,
+      "paragraphs": [
+        "在本研究中，我们提出了 TopoCurate，这是一种将数据筛选范式从结果过滤转向拓扑交互建模的框架。==通过将线性展开轨迹（rollouts）投影到商拓扑（quotient topology）中，TopoCurate 打破了结果等价幻觉==，从而蒸馏出标准指标所忽视的鲁棒行为（例如反思性恢复）。我们的双阶段筛选机制缓解了 SFT 训练中的协变量偏移（covariate shift），并最大化了 RL 训练中的梯度信噪比（gradient SNR），在 Tau2 和 BFCLv3 基准测试上确立了新的最优（state-of-the-art）性能。这项工作确立了结构感知数据筛选作为构建更具韧性与适应性智能体的关键驱动力。"
+      ]
+    },
+    {
+      "heading": "局限性 / Limitations",
+      "pageHint": 9,
+      "paragraphs": [
+        "我们在工具使用场景（包括多轮函数调用与 API 交互）中开展了实验，验证了 TopoCurate 在结构化智能体—环境交互场景中的有效性。然而，==其在搜索（search）等其他智能体场景中的适用性仍有待进一步探索==。由于这些场景通常涉及更长的上下文，将基于嵌入的拓扑建模扩展至此类场景可能需要更深入的研究。我们将这一方向留作未来工作。"
+      ]
+    },
+    {
+      "heading": "致谢 / Acknowledgements",
+      "pageHint": 9,
+      "paragraphs": [
+        "本研究得到了浙江省“尖兵”“领雁”研发攻关计划（2025C02037）、浙江省哲学社会科学规划研究平台（实验室）研究项目以及杭州市重点研发计划（2025SZDA0254）的资助。"
+      ]
+    }
+  ]
+}

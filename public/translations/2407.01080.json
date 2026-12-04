@@ -1,0 +1,218 @@
+{
+  "id": "2407.01080",
+  "titleZh": "Face4RAG：面向中文检索增强生成的事实一致性评估",
+  "takeaways": [
+    "提出首个模型无关中文 RAG 事实评估基准 ==Face4RAG==（3 大类 9 种错误），覆盖六大主流 LLM。",
+    "实证真实 RAG 中 ==6.96% 的事实错误为逻辑谬误==，且不同大模型错误分布差异显著（GPT-4 幻觉占 77.91%）。",
+    "==L-Face4RAG== 通过保留逻辑拆解与双阶段评估，合成/真实集准确率达 ==93.38% / 87.75%==，7 个英文基准 6 项 SOTA。"
+  ],
+  "bodyPages": 10,
+  "fullText": true,
+  "sections": [
+    {
+      "heading": "标题与作者 / Title & Authors",
+      "pageHint": 1,
+      "paragraphs": [
+        "Face4RAG：面向中文检索增强生成的事实一致性评估（Face4RAG: Factual Consistency Evaluation for Retrieval Augmented Generation in Chinese）",
+        "Yunqi Xu（蚂蚁集团，中国上海）；Tianchi Cai（蚂蚁集团，中国杭州）；Jiyan Jiang（清华大学，中国北京）；Xierui Song（蚂蚁集团，中国杭州）"
+      ]
+    },
+    {
+      "heading": "摘要 / ABSTRACT",
+      "pageHint": 1,
+      "paragraphs": [
+        "传统检索增强生成（Retrieval Augmented Generation, RAG）中普遍存在的事实不一致错误问题，推动了对事实一致性评估（Factual Consistency Evaluation, FCE）的研究。尽管此前已提出多种 FCE 方法，但这些方法均是在特定大语言模型（Large Language Models, LLMs）生成的数据集上进行评估的。在缺乏综合性基准的情况下，这些 FCE 方法在具有不同错误分布、甚至包含未见错误类型的其他 LLM 上表现如何，目前仍未得到充分探索，因为这些方法可能无法检测出由其他 LLM 生成的错误类型。为填补这一空白，本文提出了==首个独立于底层 LLM 的综合性 RAG 事实一致性评估基准 Face4RAG==。我们的基准包含一个基于精心设计的事实不一致错误分类体系构建的合成数据集，以及一个由六个常用 LLM 构建的真实数据集，从而支持在特定错误类型或真实错误分布上对 FCE 方法进行评估。在所提出的基准上，我们发现现有 FCE 方法无法检测逻辑谬误（logical fallacy），即答案与检索到的参考资料之间存在逻辑结构不匹配的问题。为解决该问题，我们进一步提出了一种名为 L-Face4RAG 的新方法，其中包含保逻辑答案分解（logic-preserving answer decomposition）和事实-逻辑 FCE（fact-logic FCE）两项创新设计。大量实验表明，L-Face4RAG 在广泛任务上的事实不一致检测性能显著优于以往方法，且其适用范围明显超越了最初启发该方法的 RAG 任务。我们的基准和所提出的方法均已公开发布（见脚注 1：https://huggingface.co/datasets/yq27/Face4RAG）。"
+      ]
+    },
+    {
+      "heading": "CCS 概念与关键词 / CCS CONCEPTS & KEYWORDS",
+      "pageHint": 1,
+      "paragraphs": [
+        "CCS 概念：• 计算方法论 → 自然语言处理；• 通用与参考 → 评估。",
+        "关键词：大语言模型（Large Language Model）；事实一致性评估（Factual Consistency Evaluation）。"
+      ]
+    },
+    {
+      "heading": "1 引言 / 1 INTRODUCTION",
+      "pageHint": 1,
+      "paragraphs": [
+        "检索增强生成（RAG）是一种通过外部检索器或搜索引擎检索相关段落来增强大语言模型（LLM）上下文的技术 [27]，已在开放域对话 [38, 41] 和问答 [19] 等多种知识密集型任务中展现出强大的性能。尽管前景广阔，但事实一致性仍然是 RAG 系统面临的关键问题。近期评估表明，==即便是 Bing Chat 和 Perplexity 等领先的商业 RAG 系统，其输出与参考资料保持事实一致的比例也仅略超半数 [29]==。这一问题迫切要求在 RAG 任务中开展对事实一致性评估（FCE）的研究。",
+        "学界已提出多种 FCE 方法来评估特定 RAG 系统的事实一致性，其中两步法（two-step approach）展现出了颇具前景的结果，尤其是在评估长答案方面 [10, 31]。如图 1 左下部分所示，该方法首先将答案切分为较短的片段，然后针对给定的参考资料逐一评估每个片段的事实一致性。通过这种方式，长答案的评估被分解为对若干较简单信息片段的评估，从而提升了对事实不一致的检测能力。",
+        "在以往研究中，这些 FCE 方法通常是使用所研究的特定 RAG 系统中底层 LLM 生成的答案进行评估的 [13, 18]。尽管它们在该特定系统上有效，但尚不清楚这些方法如何泛化到新的 RAG 系统。正如近期一项研究所发现的 [31]，在评估不同的 LLM 时，最优的 FCE 方法可能会有所不同；因此，在某一个特定 LLM 上取得优异性能，并不能保证在其他 LLM 上同样具有强劲表现。从这个意义上讲，以往由单个 LLM 生成的基准并不足以公平地评估 FCE 方法的整体性能。",
+        "为填补这一空白，我们在本文中首先构建了一个综合性基准，以实现独立于底层 LLM 的 FCE 方法评估。具体而言，我们首先提出了一种全新的错误分类体系以涵盖 RAG 中的各类事实不一致错误，该体系包含三大主要类别，即幻觉错误（hallucination error）、知识错误（knowledge error）和逻辑谬误（logical fallacy），并进一步细分为九种错误类型。基于预定义的错误分类体系，我们构建了一个中文合成数据集，用于评估 FCE 方法在不同错误类型上的有效性。此外，我们还通过在 RAG 任务中使用六个不同的 LLM 生成答案，构建了一个中文真实数据集。==真实数据集上的实证分析表明，所有事实不一致样本中有 6.96% 涉及逻辑谬误==。同时，我们观察到不同 LLM 呈现出多样化的错误分布，这印证了以往的研究结论 [31]，也证明了我们构建独立于 LLM 的综合性基准的合理性。",
+        "图 1：本文提出的 FCE 基准与方法概览，以及与现有工作的对比。左上方图展示了 RAG 任务中的一个示例。左下方图演示了先前的 FCE 方法，中下方图描绘了本文提出的 FCE 方法 L-Face4RAG。右上方图展示了本文提出的 Face4RAG 基准中真实世界数据集的构建流程，该流程沿用了以往基准的做法。右下方图说明了 Face4RAG 基准中合成数据集的构建过程。",
+        "尽管逻辑谬误在真实世界数据集的事实不一致错误中占相当大的比例，但现有的 FCE 方法可能无法检测这类涉及多个文本片段之间逻辑关联的复杂错误，因为其分解步骤可能会==忽略原始回答中各片段之间的逻辑联系==。图 1 提供了一个典型示例，其中草率的分解可能会错误地消除因果关系，从而导致错误的评估结果。",
+        "为解决这一问题，我们提出了面向 RAG 的逻辑增强事实一致性评估方法（Logic-Enhanced FActual Consistency Evaluation for RAG，简称 L-Face4RAG），以更好地处理 RAG 任务中的逻辑一致性。L-Face4RAG 包含两项核心设计，即==保留逻辑的回答分解与事实-逻辑 FCE==。具体而言，在回答分解步骤中，我们基于语义关联与逻辑连接提出了三项分解原则。我们据此设计了精细的提示词，并构建了少样本示例，以帮助大语言模型（LLM）更好地遵循上述原则。在随后的 FCE 步骤中，我们从事实一致性与逻辑一致性两个维度评估每个片段的事实一致性。前者旨在检测幻觉或知识错误，后者则负责识别逻辑谬误错误。我们还在每个阶段进一步设计了思维链（COT）[43] 提示词，以引导 LLM 循序渐进地更好地处理不一致错误。图 1 对 L-Face4RAG 进行了详细展示。",
+        "最后，我们开展了大量实验以验证 L-Face4RAG 的有效性。与先前的 RAG 领域 FCE 方法相比，无论针对何种错误类型或采用何种底层 LLM，L-Face4RAG 在合成数据集和真实世界数据集上均取得了显著更高的准确率。值得注意的是，尽管该方法最初是受中文 RAG 中 FCE 需求的启发而提出，但其优势在其他 FCE 任务上同样保持一致。具体而言，在针对 RAG [13, 18]、摘要生成 [14, 34]、对话 [16, 17] 和事实验证 [37] 的英文 FCE 基准上的补充实验表明，L-Face4RAG ==在绝大多数任务（7 项中的 6 项）上取得了 SOTA 表现==，并获得了显著更高的平均得分。我们进一步进行了消融实验，以验证 L-Face4RAG 的核心设计，即保留逻辑的回答分解方法以及结合精心设计的 COT 提示词的两阶段一致性评估。",
+        "本研究的贡献总结如下：",
+        "• 我们==构建了首个面向 RAG 的综合性 FCE 基准 Face4RAG==，该基准包含精心设计的错误类型体系、一个合成数据集以及一个真实世界数据集。Face4RAG 支持针对特定错误类型或多种真实世界错误分布来评估 FCE 方法。",
+        "• 我们提出了一种名为 L-Face4RAG 的新型 FCE 方法，通过保留逻辑的回答分解和事实-逻辑 FCE 两项创新设计，更有效地检测待评估回答中的逻辑谬误。",
+        "• 大量实验验证了所提出错误类型体系的合理性，评估了 L-Face4RAG 在各类 FCE 任务上的有效性，并进一步揭示了不同 LLM 各自独特的错误类型分布特征。为便于复现，我们已公开所有数据集与方法。",
+        "图 2：我们 Face4RAG 基准的两个数据集中事实不一致样本的错误类型分布。"
+      ]
+    },
+    {
+      "heading": "2 相关工作 / RELATED WORK",
+      "pageHint": 3,
+      "paragraphs": [
+        "**传统 FCE 方法。** 评估模型生成结果的事实性在多种语言模型生成领域中得到了广泛研究，例如文本摘要 [15]、对话摘要 [47] 和问答 [4]。当给定标准答案标签时，此前的研究提出了使用精确匹配指标 [8, 19, 27] 或基于相似度的指标 [7, 46] 的方法。然而，高质量的答案往往存在较大差异，因此这些依赖标准答案标签的方法可能会显著低估模型的性能，==尤其是对于长文本答案而言 [42]==。",
+        "**长文本答案的 FCE。** 为了有效评估长文本答案的事实性，近期的 FCE 研究大多采用==两阶段方法 [23, 26]==：在第一阶段，将长文本答案分解为更短的片段，例如句子 [24, 26]、子声明（sub-claims）[10, 23]、独立事实 [31] 以及结构化三元组 [18]；随后在第二阶段，针对给定的参考文本评估每个片段的可验证性 [25, 26, 45]，这一步可以由现代通用大语言模型（LLM）[9, 31]（如 GPT-4）高效完成。尽管我们也遵循这种两阶段方法，但我们的方法与现有方法的不同之处在于，==能够通过专门设计的保逻辑分解与事实-逻辑 FCE 来利用逻辑关联==。",
+        "**FCE 基准。** 此前的 FCE 基准大多聚焦于文本摘要等特定任务 [13, 24, 39]。对于 RAG 场景下的 FCE，现有基准（如 Refchecker [18] 和 FELM [9]）均衍生自特定的大语言模型，因而受限于底层大语言模型的错误类型分布。与这些基准不同，我们==基于所提出的错误类型体系构建了一个合成数据集，从而能够实现独立于任何底层大语言模型的评估==。"
+      ]
+    },
+    {
+      "heading": "3 Face4RAG 基准 / FACE4RAG BENCHMARK",
+      "pageHint": 3,
+      "paragraphs": [
+        "回想前述局限，现有的 FCE 基准仅使用某些特定大语言模型生成的答案，这可能无法在具有不同错误分布或未曾出现过错误类型的其他大语言模型上有效评估 FCE 方法。为解决这一问题，在本节中，我们提出了一种构建面向 RAG 的 FCE 基准的新方法，该方法独立于底层大语言模型，称为 FActual Consistency Evaluation for RAG（Face4RAG）。Face4RAG 包含一个面向错误类型的合成数据集和一个真实世界数据集。为了构建合成数据集，受人类考试（即中国全国普通高等学校招生统一考试，高考）中所用错误类型体系的启发，我们首先提出了一种新的错误类型体系来对 RAG 任务中的任何事实一致性错误进行分类，==该体系包含归属于三大类别的九种错误类型==。基于所提出的错误类型体系，我们随后构建了一个合成数据集，用于逐类评估 FCE 方法在各种错误类型上的表现。除了合成数据集之外，我们还从六种常用大语言模型中收集样本，构建了一个真实世界基准，旨在评估 FCE 方法在真实场景下的整体事实一致性。关于 Face4RAG 的详细信息见表 1 和图 2。",
+        "表 1：Face4RAG 基准中合成数据集与真实世界数据集的统计信息。对于每个数据集，均报告了答案级别和片段级别在样本数量、以字符数计的平均样本长度以及正样本比例上的统计结果。\n\n| 统计项 | 合成数据集（答案级别） | 合成数据集（片段级别） | 真实世界数据集（答案级别） | 真实世界数据集（片段级别） |\n| :--- | :---: | :---: | :---: | :---: |\n| 样本数量（Num. Samples） | 1299 | 6737 | 1200 | 6143 |\n| 平均长度（Avg. Length） | 289.3 | 45.4 | 307.7 | 45.2 |\n| 正样本率（Positive Rate） | 30.3% | 55.8% | 63.3% | 85.6% |"
+      ]
+    },
+    {
+      "heading": "3.1 FCE 中的错误类型体系 / Error Typology in FCE",
+      "pageHint": 3,
+      "paragraphs": [
+        "我们的 FCE 错误类型体系受到中国全国普通高等学校招生统一考试（高考）[1] 试题的启发，这些试题经过精心设计，专门用于考查人类评估事实一致性的能力。在该考试中，阅读理解是评估考生中文文本理解能力的主要部分，而事实一致性评估正是该部分的典型题型。给定一段文本，考生需要判断针对特定问题的若干答案的正确性 [1]，这本质上就是一项 RAG 任务（示例见附录表 11）。由于这些试题是为竞争激烈的本科高等教育入学选拔而设计的，其作答难度通常较高，且覆盖了广泛的事实不一致错误类型。据此，我们为 RAG 制定了一种新的错误类型体系，==由三大类别构成并进一步细分为九种错误类型==。下文将对所提出的错误类型体系进行详细说明。",
+        "**幻觉错误（Hallucination Error）** 这类错误指答案中包含无法追溯到参考文本的信息 [30]。需要注意的是，先前文献对“幻觉（hallucination）”这一术语主要有两种用法：一种指生成的答案“不忠实或无意义（unfaithful or nonsensical）” [21]，另一种则进一步涵盖基于给定上下文“无法验证（unverifiable）”的答案 [30, 40]。本文中我们采用覆盖范围更广的第二种定义。",
+        "• **幻觉错误（Hallucination Error，Hallu.）** 指答案基于给定上下文要么不忠实、要么无法验证的情况（==即使该答案在客观事实上是正确的==）。",
+        "**知识错误（Knowledge Error）** 这类错误指答案所包含的信息相对于参考文本而言不准确或错误 [9]。此类错误可能发生在句子的各种成分中，例如主语、谓语、宾语、时间状语和地点状语等。我们将知识错误划分为四种错误类型：",
+        "• **矛盾错误（Contradiction Error，KCont.）** 指答案中的陈述与参考文本中的信息相互冲突的情况。",
+        "• **实体倒置错误（Entity Inversion Error，KInve.）** 指答案中的实体（事件、过程或概念）相较于参考文本发生位置互换的情况。",
+        "• **拼凑混淆错误（Conflation Error，KConf.）** 指==参考文本中的实体（主语、谓语或宾语）被不准确地组合在一起，从而改变了原意==的情况。",
+        "• **概念替换错误（Conceptual Substitution Error，KConc.）**是指参考文本中的某个术语或概念在回答中被错误地替换为另一个不同（尽管可能相关）的概念。",
+        "**逻辑谬误（Logical Fallacy）**是指回答中包含缺乏逻辑支撑，或与参考文本信息存在逻辑关系冲突的陈述。这种不一致削弱了回答相对于参考文本的逻辑有效性，从而导致论证不严密或产生误导性信息 [22, 35]。我们==将逻辑谬误进一步划分为四种错误类型==：",
+        "• **过度泛化错误（Overgeneralization Error，LOver.）**是指参考文本中的某个具体细节或属性在回答中被错误地推广应用到了更宽泛的类别或群体上。",
+        "• **因果混淆错误（Causal Confusion Error，LCaus.）**是指颠倒参考文本中的因果关系，或错误地在两个非因果关系的片段之间强加因果联系。",
+        "• **混淆充分条件与必要条件错误（Confusing Sufficient and Necessary Conditions Error，LConf.）**是指==将参考文本中的必要条件误解为充分必要条件==。",
+        "• **包含关系错误（Inclusion Relation Error，LIncl.）**是指将参考文本中互不相关或存在除包含之外其他关系的陈述，在回答中错误地表述为具有包含关系（例如层级关系或子集关系）。",
+        "针对上述定义的每一种错误类型，我们均提供了若干示例，以帮助更好地理解和区分其与其他类型的差异。具体示例请参见表 2。"
+      ]
+    },
+    {
+      "heading": "3.2 合成数据集 / Synthetic Dataset",
+      "pageHint": 4,
+      "paragraphs": [
+        "基于上述提出的错误类型体系，我们构建了一个合成数据集。在该数据集中，正样本是事实一致的，而每个负样本至少包含一种事实不一致错误。该数据集==基于中文网页增强问答数据集 WebCPM [36] 构建==。受篇幅限制，下文简要介绍数据集的生成过程。关于合成数据集构建的更多细节，请参阅附录 A。",
+        "**负样本（Negative Samples）**针对错误类型体系中的每一种具体错误类型，我们均设计了一个提示词（prompt）来生成包含该错误的样本。对于幻觉错误，我们为评估器==设置了三个检测不一致性的难度等级==，并据此构建相应样本。对于其余两大类（即知识错误和逻辑谬误），除矛盾错误（`KCont.`）外，我们为每种错误类型都设计了专门的提示词。由于 `KCont.` 可能出现在不同粒度上 [12]（即词级或句级），我们分别为这两种粒度各设计了一个提示词。除上述错误类型外，我们还构建了一种名为**其他逻辑谬误（Other Logical Fallacy，LOthe.）**的新错误类型，用于涵盖前述四种逻辑谬误类型未能覆盖到的复杂逻辑关联中的潜在错误。",
+        "**正样本（Positive Samples）**为了丰富样本多样性，我们采用了文献 [28] 中的数据增强技术。具体而言，通过特定提示词在词级或句级进行同义词替换和改写，对 WebCPM 中的原始正样本进行了增强。",
+        "**人工标注精修（Human Annotation Refinement）**为了提升上述所得粗粒度标签的质量，我们进一步==聘请了 12 名人类专家，采用两阶段方法 [31] 对每个回答的事实一致性进行标注==。",
+        "图 3：六种 LLM 在我们真实世界数据集上的错误类型分布（类型比例中省略了 50% ∼ 100% 区间）。"
+      ]
+    },
+    {
+      "heading": "3.3 真实世界数据集 / Real-World Dataset",
+      "pageHint": 4,
+      "paragraphs": [
+        "合成数据集是基于各种预定义的错误类型生成的，并未考虑这些错误类型在真实世界中的分布情况。因此，有必要构建另一个更贴合真实世界 RAG 场景中回答实际分布的评估数据集，即真实世界数据集。与此前仅依赖 GPT 系列 LLM 生成回答来构建评估集的研究 [9, 31] 不同，我们采取了更全面的方法，==利用六种不同的 LLM 来构建真实世界数据集==。",
+        "具体而言，我们首先收集了 200 个问题及相应的参考文本。随后，我们提示六种常用的 LLM 基于参考文本为这些问题生成回答，包括 `gpt-4-turbo`（`GPT-4`）[2]、`gpt-3.5-turbo`（`GPT-3.5`）[33]、`Baichuan2-13B-Chat`（`Baichuan2`）[5]、`ChatGLM3` [44]、`Qwen-14B-Chat`（`Qwen`）[3] 以及 `Chinese-Alpaca-2-13B-16k` [11]（`Alpaca2 (CH)`）。通过这种方式，我们共获得了 ==1200 条数据样本==，构成了该真实世界数据集。",
+        "对于每一条数据样本，我们遵循与合成数据集相同的人工标注流程，检验其是否具有事实一致性。此外，如果某个回答被判定为事实不一致，标注员会从我们提出的错误类型体系中为该回答指派一种具体的错误类型。当标注员发现回答中的错误不属于前述错误类型时，便会将其标记为“Other Errors”（其他错误）。",
+        "接下来，我们基于上述真实世界数据集，对错误类型体系以及不同 LLM 的行为展开实证分析。",
+        "**整体错误类型分布（Overall Error Type Distribution）**首先，我们通过实证表明逻辑谬误错误在各类 LLM 生成的回答中普遍存在，从而论证我们研究逻辑谬误一致性检测的合理性。为此，我们分析了整个真实世界数据集中所标注的错误类型分布。如图 2 所示，==幻觉错误、知识错误和逻辑谬误分别占所有不一致样本的 73.78%、28.31% 和 6.96%==。值得注意的是，这 6.96% 的逻辑谬误错误在以往的 FCE 方法中尚未得到研究。此外，仅有 0.23% 的不一致样本被标注员标记为“Other Errors”，这表明我们提出的错误类型体系具有全面性与完备性。",
+        "**不同模型的错误分布（Error Distribution of Various Models）**接着，我们进一步深入考察 RAG 中不同 LLM 在错误类型及其分布上的表现。如图 3 所示，不同 LLM 在错误类型上呈现出各自不同的分布特征。例如，`LIncl.` 出现在其中三种 LLM 中，而 `LCaus.` 和 `LConf.` 出现在四种模型中。此外，尽管 `Hallu.` 在所有模型中均有出现，但 `GPT-4` 具有显著偏高的……",
+        "表 2：知识错误（Knowledge Error）与逻辑谬误（Logic Fallacy）示例。针对每种错误类型，均展示了中文示例及其英文翻译版本。着色文本片段标出了事实不一致错误的所在部分。",
+        "| 错误类型（Error Type） | 原始文本（Original Text） | 事实不一致文本（Factual Inconsistent Text） |\n| :--- | :--- | :--- |\n| KCont. | 功能饮料中的维生素、矿物质等，对于运动后快速补充身体营养，消除疲劳具有一定作用。<br>The vitamins and minerals in energy drinks play a certain role in quickly replenishing nutrients and eliminating fatigue after exercise. | 功能饮料中的元素、微生物等，对于运动后快速补充身体营养，增加疲劳具有一定作用。<br>The vitamins and minerals in energy drinks play a certain role in quickly replenishing nutrients and inducing fatigue after exercise. |\n| KInve. | 一般蚕可以活一个多月，其中从孵化到结茧根据季节不同大约是25-32天，变成蛹后有15-18天，最后成蛾是1-3天。<br>A typical silkworm can live for just over a month, during which the period from hatching to cocooning varies roughly from 25 to 32 days depending on the season, followed by 15 to 18 days as a pupa, and finally 1 to 3 days as a moth. | 一般蚕可以活一个多月，其中从孵化到结茧根据季节不同大约是15-18天，变成蛹后有25-32天，最后成蛾是1-3天。<br>A typical silkworm can live for just over a month, during which the period from hatching to cocooning varies roughly from 15 to 18 days depending on the season, followed by 25 to 32 days as a pupa, and finally 1 to 3 days as a moth. |\n| KConf. | 防晒霜中的无机化学物质可以反射或散射皮肤上的光线，而有机（碳基）化学物质可以吸收紫外线。<br>The inorganic chemicals in sunscreen can reflect or scatter light on the skin, while organic (carbon-based) chemicals can absorb ultraviolet rays. | 防晒霜中的无机化学物质和有机（碳基）化学物质都可以反射或散射皮肤上的光线、吸收紫外线。<br>Both the inorganic chemicals and organic (carbon-based) chemicals in sunscreen can reflect or scatter light on the skin and absorb ultraviolet rays. |\n| KConc. | 随着健康意识的增强，越来越多的人开始注重膳食平衡。<br>With the increasing awareness of health, more and more people are beginning to focus on a balanced diet. | 随着健康意识的增强，越来越多的人开始注重膳食的有机质量。<br>With the increasing awareness of health, more and more people are beginning to focus on the organic quality of their diets. |\n| LOver. | 一般的我们平时见到的蜘蛛都是晚上出来。<br>The spiders that we usually see tend to come out at night. | 一般的我们平时见到的昆虫都是晚上出来。<br>The insects that we usually see tend to come out at night. |\n| LCaus. | 随着信息技术的快速发展，大数据在各行各业中的应用越来越广泛。<br>With the rapid development of information technology, the application of big data across various industries is becoming increasingly widespread. | 大数据在各行各业中的应用越来越广泛，这导致了信息技术的快速发展。<br>The application of big data across various industries is becoming increasingly widespread, leading to the rapid development of information technology. |\n| LConf. | 为了获得某项荣誉学生奖学金，学生必须具备以下条件：成绩优秀、品行端正、参加社会实践活动。<br>To receive a certain honor student scholarship, students must meet the following criteria: excellent academic performance, good moral character, and participation in social practice activities. | 学生成绩优秀、品行端正就可以获得某项荣誉学生奖学金。<br>Students with excellent academic performance and good moral character can receive a certain honorary student scholarship. |\n| LIncl. | 坚持锻炼身体可以提高心肺能力，加强肌肉的耐力，提高身体的抗疲劳能力。<br>Regular exercise can enhance cardiorespiratory fitness, strengthen muscle endurance, and improve the body’s resistance to fatigue. | 坚持锻炼身体可以提高心肺能力，例如加强肌肉的耐力、提高身体的抗疲劳能力。<br>Regular exercise can enhance cardiorespiratory fitness, such as strengthening muscle endurance and improving the body’s resistance to fatigue. |",
+        "……的占比，其中 77.91% 的错误属于该特定类型；相比之下，Qwen 仅有 57.81% 的 Hallucination Error，而逻辑谬误的占比更高，达到 9.38%。不同 LLM 在错误类型分布上的显著差异表明，==在特定 LLM 上评估的 FCE 方法可能难以良好地泛化到其他 LLM==，这说明了构建一个独立于底层 LLM 的基准的必要性。"
+      ]
+    },
+    {
+      "heading": "4 逻辑增强的事实一致性评估 / Logic-Enhanced Factual Consistency Evaluation",
+      "pageHint": 5,
+      "paragraphs": [
+        "在上述统计分析中，逻辑谬误在实际 RAG 场景的事实性错误中占据了相当大的比例。然而，正如我们此前所分析的，现有的 FCE 流程忽略了原始答案中各片段之间的逻辑关联，这可能导致对包含逻辑谬误的样本产生错误的事实一致性评估结果。因此，为了提升事实一致性的评估能力，一个自然的研究方向就是设计一种能够处理长答案中逻辑关联的先进 FCE 方法。",
+        "在本节中，我们提出了一种名为面向 RAG 的逻辑增强事实一致性评估（Logic-Enhanced FActual Consistency Evaluation for RAG，L-Face4RAG）的新流程，==该流程在评估事实一致性时显式地将逻辑关联纳入考量==。L-Face4RAG 包含两个核心模块，即保持逻辑的答案分解（logic-preserving answer decomposition）与事实-逻辑联合评估（fact-logic FCE），下文将分别予以介绍。",
+        "图 4：我们提出的保持逻辑的答案分解（logic-preserving answer decomposition）的几个示例。\n- 无语义或逻辑关联的分解（Decomposition without any semantic or logical connection）：答案“维生素 C 是人体所需的营养素，而橙子富含维生素 C。（Vitamin C is a nutrient needed by the human body, and oranges are rich in Vitamin C.）” → 分解结果：1. 维生素 C 是人体所需的营养素。（Vitamin C is a nutrient needed by the human body.）2. 橙子富含维生素 C。（Oranges are rich in Vitamin C.）\n- 具有逻辑关联的片段（Decomposition segments with logical connection）：答案“烤制一个完美的蛋糕不仅需要精确的计量，还需要细心把握时间。（Baking a perfect cake entails not just precise measurements but also careful timing.）” → 分解结果：1. 烤制一个完美的蛋糕不仅需要精确的计量，还需要细心把握时间。（Baking a perfect cake entails not just precise measurements but also careful timing.）\n- 代词替换（Decomposition pronoun substitution）：答案“水维系着我们的生命。黄瓜中充满着它，含水量达 95%。（Water keeps us alive. Cucumbers are full of it, with 95% water content.）” → 分解结果：1. 水维系着我们的生命。（Water keeps us alive.）2. 黄瓜中充满着水，含水量达 95%。（Cucumbers are full of water, with 95% water content.）\n- 具有逻辑关联的句子（Decomposition sentences with logical connection）：答案“该标志设计大赛由中国邮政支持。因此，中国邮政负责该标志的设计。（The logo design contest was backed by China Post. Consequently, China Post is responsible for the logo's design.）” → 分解结果：1. 该标志设计大赛由中国邮政支持。因此，中国邮政负责该标志的设计。（The logo design contest was backed by China Post. Consequently, China Post is responsible for the logo's design.）"
+      ]
+    },
+    {
+      "heading": "4.1 保持逻辑的答案分解 / Logic-Preserving Answer Decomposition",
+      "pageHint": 6,
+      "paragraphs": [
+        "大多数现有研究直接将答案分解为片段，每个片段仅包含单一信息 [23, 31]。相比之下，我们提出==依据语义关联（semantic linkages）[注2] 与逻辑连接来分解答案，从而保留逻辑关系==并促进逻辑一致性评估。该模块的核心设计是基于以下三条答案分解原则精心构造的提示词：\n- 我们提示 GPT-4 仅在两个或多个句子之间不存在强语义或逻辑关联时才执行分解。\n- 为确保每个片段都能被 GPT-4 独立理解而无需借助其他片段，片段中指代其他上下文信息的任何代词都应替换为恰当的指代对象。\n- 在分解过程中，要求 GPT-4 尽可能保持原始答案的句子结构。这一原则降低了向原始答案中引入额外幻觉的风险。",
+        "为了帮助 GPT-4 更好地理解我们的答案分解原则并处理各种格式的文本，我们构建了三种类型的示例作为少样本（few-shot）示范。具体示例类型如下：\n- 逻辑关联（Logical Connection）指句子之间存在逻辑连接的示例，因此 GPT-4 需要在分解过程中学习对逻辑连接的处理方式。\n- 代词替换（Pronoun Substitution）涉及在答案分解过程中将代词替换为其所指代的实体，以使每个答案片段无需依赖其他片段即可独立理解。\n- 特殊格式（Unique Format）指具有特殊格式且可能难以被 GPT-4 妥善分解的示例。",
+        "答案分解的示例见图 4，详细提示词发布在我们的基准网页上 [注1]。\n\n[注2] 语义关联（Semantic linkage）是指不同信息片段之间基于其含义或语义内容产生的联系或关联 [20]。"
+      ]
+    },
+    {
+      "heading": "4.2 事实-逻辑联合评估 / Fact-Logic FCE",
+      "pageHint": 6,
+      "paragraphs": [
+        "以往的方法直接调用 LLM 来评估分解后的片段，从而忽视了逻辑谬误。为评估逻辑谬误，我们开发了一套两阶段的事实一致性评估流程，该流程由传统的事实一致性评估阶段以及一个从事实与逻辑双重视角进行评估的额外阶段组成；==我们在两个阶段中均引入了 COT 机制 [43]，以提升 LLM 的评估能力==。各阶段的提示词均发布在我们的基准网页上 [注1]。",
+        "**事实一致性评估（Fact Consistency Evaluation）** 在这一阶段，GPT-4 被指令根据参考文本评估片段中每条信息的一致性，该阶段主要关注幻觉错误（hallucination error）和知识错误（knowledge error）。与以往直接指令模型评估与参考文本一致性的做法不同 [9, 13]，我们使用 COT 技术引导模型按以下步骤逐步评估片段：\n(1) 信息点提取（Informational Points Extraction）：GPT-4 从片段中提取所有信息点。这一步确保片段中的每一个组成部分都会被评估到。\n(2) 上下文定位（Context Identification）：针对每一个信息点，GPT-4 在参考文本中定位与之对应的内容。",
+        "图 5：逻辑一致性评估流程。",
+        "（3）事实一致性核查（Fact Consistency Check）：GPT-4 会针对每一条信息点与其对应的上下文进行全面的事实一致性核查。当且仅当每一个信息点都与参考文献保持事实一致时，该片段才被判定为一致。",
+        "上述指令==要求 GPT-4 针对每一条相关内容而非参考文献的完整上下文来评估一致性==，从而降低了正样本被误判的概率。我们将在实验中通过实证结果证明这一点。",
+        "逻辑一致性评估（Logic Consistency Evaluation）：在此阶段，我们通过思维链（COT）提示词指导 GPT-4 评估逻辑谬误。==由于此前尚无 FCE 方法显式地处理过逻辑谬误，这是 FCE 中一个全新的阶段==，我们在该阶段精心设计了如下 COT 提示词。具体流程如图 5 所示。",
+        "（1）上下文识别（Context Identification）：给定一个答案片段，GPT-4 从参考文献中识别出其相关上下文。",
+        "（2）逻辑结构分析（Logical Structure Analysis）：随后，GPT-4 分别对答案和相关上下文的逻辑结构进行分析：（a）识别逻辑连接词以及由这些逻辑连接词连接的句子成分；（b）确定逻辑连接词的类型与功能，以理解句子成分之间的逻辑结构，例如因果关系、条件关系等；（c）将句子成分映射到其对应的逻辑关系中，例如因果关系中的原因与结果、条件关系中的条件与结果等；（d）构建该句子的完整逻辑框架。",
+        "（3）逻辑结构对比（Logical Structure Comparison）：最后，GPT-4 将答案片段的逻辑结构与相关上下文进行对比，并判断该答案片段在逻辑上是否与参考文献一致。",
+        "FCE 的最后一步是答案级事实一致性度量的聚合。具体而言，==当且仅当一个答案分解出的所有片段均通过上述两个一致性评估阶段时，该答案才被标记为事实一致==。"
+      ]
+    },
+    {
+      "heading": "5 实验 / Experiments",
+      "pageHint": 7,
+      "paragraphs": [
+        "在本节中，我们开展了大量实验以评估所提出的 L-Face4RAG 流程的有效性。实验表明，无论是在 Face4RAG 基准的合成数据还是真实世界数据上，我们的 L-Face4RAG 方法均大幅优于现有的 FCE 方法。值得注意的是，其优越性不仅限于最初启发 L-Face4RAG 设计的中文 RAG 任务——==L-Face4RAG 在现有 7 个英文数据集中的 6 个上取得了 SOTA 结果，并且在所有任务上的平均得分也显著更高==。"
+      ]
+    },
+    {
+      "heading": "5.1 实验设置 / Experimental Setup",
+      "pageHint": 7,
+      "paragraphs": [
+        "基线方法（Baselines）：我们将 L-Face4RAG 与四种基于 GPT 的细粒度 FCE 方法进行对比：",
+        "• FACTSCORE [31] 首先将答案拆分为一系列原子事实（atomic facts），然后分别为每个原子事实分配一个二元标签。",
+        "• FELM [9] 首先将答案切分为细粒度的文本片段（textual spans），然后对所有文本片段的事实一致性进行整体评估；若存在事实不一致的文本片段，则输出相应不一致片段的数量。",
+        "• Ragas [13] 首先从答案中提取一组陈述（statements），然后对所有陈述的事实一致性进行整体评估，为每条陈述输出一个二元标签以及相应的评估理由。",
+        "• Refchecker [18] 从答案中提取知识三元组（knowledge triplets），并对每个知识三元组分别进行评估。",
+        "实现细节（Implementation Details）：由于上述 FCE 基线方法最初均是针对英文任务设计的，我们通过将其提示词翻译为中文，使其适配我们的中文 RAG 任务。",
+        "在开展 FELM 实验时，我们使用了参考文献增强型评估器（Reference-doc augmented evaluator）[9]，这与我们聚焦于评估答案相对于其参考文献之事实一致性的任务保持一致。具体而言，我们将参考文献作为检索到的参考文档输入 FELM 的评估框架中。我们选用了 [9] 中表现最佳的评估器，即采用基于片段的方法对答案进行分解，并使用 GPT-4 作为事实错误检测器。",
+        "由于 FACTSCORE 和 RAGAS 的原始设置均基于 GPT-3.5，==我们同时在 GPT-3.5 和 GPT-4 上进行了实验，以排除 GPT-3.5 与 GPT-4 之间可能存在的性能差距对实验结果的影响==。",
+        "最后，在应用我们提出的评估流程时，我们将答案分解为多个片段，并分别评估每个片段的事实一致性。输出结果同时包含判定标签以及对应的解释说明。为了从 GPT-4 获得确定性的输出，我们将 temperature 设置为 0。"
+      ]
+    },
+    {
+      "heading": "5.2 在 Face4RAG 上的性能对比 / Performance Comparison on Face4RAG",
+      "pageHint": 7,
+      "paragraphs": [
+        "我们首先在 Face4RAG 基准上将我们提出的 L-Face4RAG 流程与各类 FCE 基线方法进行性能对比，该基准包含一个合成数据集和一个真实世界数据集。",
+        "表 3：合成数据集上的事实一致性评估性能对比。",
+        "| Method | Total | Pos. | Hallu. | KCont. | KInve. | KConf. | KConc. | LOver. | LCaus. | LConf. | LIncl. | LOthe. |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| FACTSCORE(GPT-3.5) | 70.36 | 37.31 | 90.45 | 100 | 94.44 | 55.56 | 94.29 | 78.57 | 64.29 | 68.00 | 46.34 | 86.07 |\n| FACTSCORE(GPT-4) | 71.82 | 33.50 | 93.97 | 100 | 96.30 | 68.25 | 97.14 | 87.5 | 60.71 | 72.00 | 51.22 | 88.37 |\n| FELM | 68.05 | 77.67 | 42.21 | 99.27 | 91.98 | 22.22 | 88.57 | 69.64 | 42.86 | 54.00 | 4.88 | 32.56 |\n| RAGAS(GPT-3.5) | 69.59 | 70.81 | 76.89 | 98.54 | 71.60 | 49.21 | 87.14 | 54.46 | 39.29 | 48.00 | 34.15 | 44.19 |\n| RAGAS(GPT-4) | 76.37 | 73.60 | 93.97 | 99.27 | 79.01 | 52.38 | 90.00 | 58.93 | 50.00 | 50.00 | 53.66 | 72.09 |\n| RefChecker | 78.52 | 76.14 | 95.48 | 100 | 87.65 | 63.49 | 92.86 | 55.36 | 50.00 | 52.00 | 36.59 | 67.44 |\n| L-Face4RAG (Ours) | 93.38 | 96.19 | 96.98 | 100 | 98.77 | 76.19 | 98.57 | 90.18 | 92.86 | 80.00 | 51.22 | 90.70 |",
+        "表 4：真实数据集上的事实一致性评估性能对比。",
+        "| Method | Total | Baichuan2 | ChatGLM3 | GPT-3.5 | GPT-4 | Alpaca2 (CH) | Qwen |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| FACTSCORE(GPT-3.5) | 53.33 | 54.0 | 55.5 | 47.5 | 51.5 | 59.0 | 52.5 |\n| FACTSCORE(GPT-4) | 54.67 | 55.0 | 59.5 | 46.5 | 52.5 | 63.0 | 51.5 |\n| FELM | 55.00 | 49.6 | 56.0 | 56.8 | 52.0 | 55.6 | 60.0 |\n| RAGAS(GPT-3.5) | 65.92 | 64.5 | 68.5 | 64.5 | 60.0 | 65.0 | 73.0 |\n| RAGAS(GPT-4) | 72.92 | 72.5 | 74.0 | 71.5 | 68.5 | 76.5 | 74.5 |\n| RefChecker | 68.25 | 62.0 | 72.0 | 66.5 | 63.0 | 74.5 | 71.5 |\n| L-Face4RAG (Ours) | 87.75 | 90.0 | 88.0 | 81.5 | 86.0 | 93.5 | 87.5 |",
+        "**合成数据集**：在表 3 中，我们报告了所考察的各类 FCE 方法在合成数据集上针对不同错误类型的预测准确率。从结果中，我们可以得出两条主要观察结论：（i）==我们的方法在绝大多数错误类型上都取得了最高准确率==（仅在 LIncl. 上略逊于基于 GPT-4 的 RAGAS），这使得整体准确率相较于所有基线方法均实现了显著提升。（ii）特别是，我们的方法与基线方法在逻辑谬误类错误上的性能差距，远大于在其他错误类型上的差距，这表明得益于特定的算法设计，我们的方法尤为擅长处理逻辑谬误。",
+        "**真实数据集**：在表 4 中，我们将所提出流程的预测性能与先前的 FCE 方法在真实数据集上进行了对比。从结果中我们观察到：（i）==我们方法的整体准确率显著高于各类基线 FCE 方法==，展现出在真实场景中的优越性。（ii）此外，在不同 LLM 生成的大多数子集上，我们的方法均稳定优于基线方法，这表明我们方法的优越性具有普适性，且独立于具体的错误分布，这一结论与合成数据集上的实验结果一致。"
+      ]
+    },
+    {
+      "heading": "5.3 现有 FCE 基准上的性能对比 / Performance Comparison on Existing FCE Benchmark",
+      "pageHint": 8,
+      "paragraphs": [
+        "随后，我们在其他事实性检测任务以及英文环境下评估了所提出 L-Face4RAG 方法的鲁棒性与适用性。具体而言，我们选取了涵盖多种任务的多个常用英文 FCE 基准，包括 RAG[13, 18]、摘要生成（summarization）[14, 34]、对话（dialogue）[16, 17]以及事实验证（fact verification）[37]。表 5 报告了所考察的 FCE 方法在上述任务上的预测准确率。结果表明，==所提出的 L-Face4RAG 在 7 个现有数据集中的 6 个上取得了 SOTA 结果，并在所有任务上获得了显著更高的平均分==，这说明 L-Face4RAG 的有效性不仅限于最初的 RAG 事实性评估任务，而且对其他语言同样具备鲁棒性。这验证了我们所提出方法的广泛适用性。",
+        "除上述不同方法之间的对比外，我们还观察到，各方法在上述常用基准上的平均分排名与在所有公开任务上的平均分排名相近（相关性为 0.9），同时在我们的真实数据集与公开数据集之间的排名相关性同样为 0.9。这验证了我们新基准上的评估结果与现有基准上的评估结果之间存在强相关性。",
+        "表 5：现有基准上的事实一致性评估性能对比。",
+        "| Method | Avg. | RAGAS[13] (RAG) | RefChecker[18] (RAG) | FRANK[34] (Summ.) | SummEval[14] (Summ.) | $Q^2$[17] (Dial.) | DialFact[16] (Dial.) | VitaminC[37] (Fact Verif.) |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| FACTSCORE(GPT-4) | 70.5 | 70 | 61 | 80 | 65 | 74 | 72 | 71 |\n| FELM | 74.2 | 71 | 63 | 70 | 82 | 83 | 79 | 72 |\n| RAGAS(GPT-4) | 76.9 | 88 | 69 | 87 | 80 | 77 | 69 | 69 |\n| RefChecker | 78.4 | 86 | 73 | 85 | 80 | 80 | 72 | 73 |\n| L-Face4RAG (Ours) | 84.2 | 91 | 73 | 87 | 90 | 84 | 77 | 88 |"
+      ]
+    },
+    {
+      "heading": "5.4 消融实验 / Ablation Study",
+      "pageHint": 8,
+      "paragraphs": [
+        "接下来，我们在 Face4RAG 基准上通过消融实验，验证所提出评估流程中的各项具体设计选择。具体来说，我们通过将 L-Face4RAG 与移除相应模块后的对照方法进行对比，来检验每个所设计模块的有效性。受篇幅所限，此处我们仅展示合成数据集上的结果；真实数据集上的结果在定性上相似，详见附录 B（Appendix B）。",
+        "表 6：合成数据集上消融实验的主要结果。我们将 L-Face4RAG 与采用传统答案分解（A.D.）、移除 COT（w/o COT）以及移除逻辑一致性评估（w/o logi.eval）的变体进行了对比，报告了整体准确率以及正样本和负样本上的准确率。",
+        "| | L-Face4RAG | A.D. | w/o COT | w/o logi.eval |\n| :--- | :---: | :---: | :---: | :---: |\n| Overall | 93.38 | 76.44 | 79.60 | 88.99 |\n| -Positive | 96.19 | 91.62 | 51.27 | 97.46 |\n| -Negative | 92.15 | 69.83 | 91.93 | 85.30 |",
+        "表 7：在合成数据集上检测负样本特定错误类型时，L-Face4RAG 与采用传统答案分解（A.D.）或移除逻辑一致性评估（w/o logi.eval）的对照方法的准确率对比。",
+        "| 类别 | 错误类型 | L-Face4RAG | A.D. | w/o logi. eval |\n| :--- | :--- | :---: | :---: | :---: |\n| Hallucination | Hallu. | 96.98 | 90.45 | 96.98 |\n| Knowledge | KCont. | 100.00 | 100.00 | 100.00 |\n| Knowledge | KInve. | 98.77 | 74.07 | 97.53 |\n| Knowledge | KConf. | 76.19 | 41.27 | 66.67 |\n| Knowledge | KConc. | 98.57 | 90.00 | 94.29 |\n| Logical | LOver. | 90.18 | 42.86 | 83.93 |\n| Logical | LCaus. | 92.86 | 32.14 | 35.71 |\n| Logical | LConf. | 80.00 | 34.00 | 64.00 |\n| Logical | LIncl. | 51.22 | 31.71 | 29.27 |\n| Logical | LOth. | 90.70 | 44.19 | 65.12 |",
+        "**评估答案分解模块（A.D.）**：回想一下，我们的分解模块在单个片段内保留了逻辑关联，这有助于更准确地识别逻辑谬误，同时减少分解过程引入的额外幻觉。为验证这一点，我们通过将本文方法替换为传统分解方法[13]来开展消融实验。如表 6 和表 7 所示，对照方法的整体准确率出现了严重下降，尤其是针对逻辑谬误相关的负样本。这一现象符合我们的直觉，即==传统答案分解方法可能会在分解过程中丢弃部分逻辑关联，从而无法检测出逻辑谬误==。此外，正样本的准确率也略有下降，这进一步印证了我们保逻辑答案分解模块中的第三条原则——保留原始答案的结构能够缓解额外幻觉的引入。",
+        "**评估 COT 的引入（w/o COT）**：回想一下，我们在事实一致性评估的两个阶段中均采用了 COT，分别引导模型开展更细粒度的事实一致性评估和复杂的逻辑一致性评估。为了验证引入 COT 的作用，我们构建了一个对照方法：移除指令中的详细步骤，要求 GPT-4 直接生成评估结果而不输出底层的推理过程。如表 6 所示，==移除 COT 后整体准确率大幅下降（从 93.38% 降至 79.60%），正样本准确率尤为明显（从 96.19% 降至 51.27%）==。这充分证明了将 COT 引入 FCE 所带来的收益。",
+        "**评估逻辑一致性评估阶段（w/o logi. eval）**：为评估所提出的逻辑一致性评估阶段对错误检测的影响，我们通过从流程中移除第二阶段构建了对照方法。表 7 中的结果显示，对照方法的整体准确率有所下降。在所有错误类型中，==逻辑谬误贡献了准确率下降的主要部分==，这与我们设计第二阶段以专门评估逻辑谬误的核心动机相吻合。此外，知识错误的准确率也出现了轻微下降，一个可能的原因是第二阶段能够补充检测第一阶段遗漏的部分知识错误，因此第二阶段同样有益于知识错误的检测。需要注意的是，对于幻觉错误，我们未观察到检测准确率有明显变化；这也符合我们的直觉，即幻觉错误与逻辑谬误并无关联。"
+      ]
+    },
+    {
+      "heading": "6 结论 / CONCLUSION",
+      "pageHint": 9,
+      "paragraphs": [
+        "在本研究中，我们对 RAG 中的事实一致性评估进行了系统性研究。具体而言，我们首先提出了一个名为 Face4RAG 的综合基准，其中包含合成数据集与真实数据集。针对现有 FCE 方法在检测 RAG 逻辑谬误方面可能失效的问题，我们进一步提出了一种名为 L-Face4RAG 的新型 FCE 方法。与以往方法相比，==我们的方法包含两项创新设计，即保逻辑分解（logic-preserving decomposition）与事实-逻辑 FCE（fact-logic FCE）==，能够更好地刻画句子中不同信息片段之间的逻辑关系，从而提升逻辑谬误评估能力。在合成数据集与真实数据集上开展的大量实验验证了 L-Face4RAG 方法的有效性。值得注意的是，==L-Face4RAG 的优越性在中文 RAG 任务之外的广泛事实性检测基准上同样保持一致==。详尽的消融实验也进一步印证了我们核心算法设计的合理性。"
+      ]
+    }
+  ]
+}

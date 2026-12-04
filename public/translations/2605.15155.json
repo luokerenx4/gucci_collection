@@ -1,0 +1,158 @@
+{
+  "id": "2605.15155",
+  "titleZh": "SDAR：基于自蒸馏的智能体强化学习框架",
+  "takeaways": [
+    "提出 ==SDAR== 框架，以 GRPO 为主干并将带特权技能的自蒸馏 ==OPSD== 作为门控辅助目标，避免多轮训练崩溃。",
+    "基于停梯度的 ==Sigmoid Token 门控==非对称加权蒸馏信号，强化正向认可并柔和衰减负向拒绝噪声。",
+    "相对 GRPO 在 ALFWorld 升 ==+9.4%==、Search-QA ==+7.0%==、WebShop-Acc ==+10.2%==，实现技能内化。"
+  ],
+  "bodyPages": 10,
+  "fullText": true,
+  "sections": [
+    {
+      "heading": "自蒸馏智能体强化学习 / Self-Distilled Agentic Reinforcement Learning",
+      "pageHint": 1,
+      "paragraphs": [
+        "论文标题：Self-Distilled Agentic Reinforcement Learning（自蒸馏智能体强化学习）",
+        "作者：Zhengxi Lu (1,2*), Zhiyuan Yao (1,2), Zhuowen Han (2), Zi-Han Wang (2,3), Jinyang Wu (3), Qi Gu (2†), Xunliang Cai (2), Weiming Lu (1), Jun Xiao (1), Yueting Zhuang (1), Yongliang Shen (1†)",
+        "机构：1 浙江大学（Zhejiang University）；2 美团（Meituan）；3 清华大学（Tsinghua University）",
+        "邮箱：{zhengxilu, syl}@zju.edu.cn，guqi03@meituan.com",
+        "注：* 为在美团实习期间完成的工作；† 为通讯作者。"
+      ]
+    },
+    {
+      "heading": "摘要 / Abstract",
+      "pageHint": 1,
+      "paragraphs": [
+        "强化学习（RL）已成为大语言模型（LLM）智能体后训练的核心范式，然而其轨迹级奖励信号只能为长视野（long-horizon）交互提供粗粒度的监督。在线策略自蒸馏（On-Policy Self-Distillation，OPSD）通过引入一个带有特权上下文（privileged context）增强的教师分支，提供密集的 token 级引导，从而对 RL 形成补充。然而，将 OPSD 迁移到多轮智能体中却面临诸多问题：多轮交互中的累积不稳定性会破坏监督信号的稳定性，同时基于技能条件的特权引导需要非对称处理，因为教师分支的负向拒绝信号（negative teacher rejections）可能源于技能检索或利用的不完善。为此，我们提出了 SDAR（Self-Distilled Agentic Reinforcement Learning），==该方法将 OPSD 作为带门控的辅助目标，同时保留 RL 作为主要的优化主干==。SDAR 将停止梯度（detached）的 token 级信号映射为一个 sigmoid 门控，从而在教师认可的正向差距（positive-gap）token 上强化蒸馏，同时温和地衰减负向教师拒绝信号。在 Qwen2.5 和 Qwen3 系列模型上针对 ALFWorld、WebShop 和 Search-QA 基准的实验表明，SDAR 相比 GRPO 取得了显著提升（==ALFWorld 提升 +9.4%、Search-QA 提升 +7.0%、WebShop-Acc 提升 +10.2%==），避免了朴素 GRPO+OPSD 的不稳定性，并在不同模型规模下均稳定优于各类混合 RL–OPSD 基线方法。代码开源地址：https://github.com/ZJU-REAL/SDAR 。",
+        "图 1：(a) GRPO+OPSD 与 SDAR 的对比；(b) 整体性能表现。"
+      ]
+    },
+    {
+      "heading": "1 引言 / Introduction",
+      "pageHint": 2,
+      "paragraphs": [
+        "智能体后训练已成为大语言模型（LLMs）面临的一项核心挑战（Guo et al., 2025; Team et al., 2025; Yang et al., 2025; Comanici et al., 2025; Team et al., 2026b）。与静态的单轮推理不同，多轮智能体需要在长视野（extended horizons）内持续与环境交互，其中每一步动作都会改变未来的观测状态，而每一次生成的响应又会成为后续决策上下文的一部分（Shen et al., 2023; Shi et al., 2025; Jimenez et al., 2023）。",
+        "两种范式自然而然地形成了互补力量：强化学习（RL）（Shao et al., 2024; Dong et al., 2025; Feng et al., 2025）基于环境或验证器（verifier）反馈提供任务级优化；而在线策略蒸馏（OPD）（Ye et al., 2026; Yang et al., 2026b; Team et al., 2026a; GLM-5-Team et al., 2026）和在线策略自蒸馏（OPSD）（Zhao et al., 2026; He et al., 2026; Zhang et al., 2026）则通过教师分支提供密集的 token 级引导。然而，==OPSD 并不能顺畅地迁移至多轮智能体训练中。我们将此归因于两项关键观察：[1] 多轮 OPSD 不稳定性，以及 [2] 对特权引导的非对称信任==。",
+        "[观察-1] 多轮 OPSD 不稳定性：一旦学生智能体不可避免地偏离教师所支持的轨迹，原本有益的 token 级监督信号便会变得愈发不可靠。==这种累积误差会导致每轮的 KL 散度急剧飙升，并引发任务性能的灾难性退化==，如图 2（左）所示。TCOD（Wang et al., 2026b）试图通过课程学习来解决这一问题，但它依赖于僵化的时间调度或轨迹深度阈值。",
+        "图 2：左图：多轮 OPSD 不稳定性，展示了任务性能与 KL 散度的变化；右图：RLSD 风格的不稳定性，展示了 KL 损失的变化。",
+        "[观察-2] 对特权引导的非对称信任：在 OPSD 中，教师分支并非一个独立且更强的模型，而是同一个策略模型叠加了仅在训练阶段可用的特权上下文（例如检索到的技能）。这使得其提供的 token 级引导具有内在的非对称性。对于学生策略采样的 token $y_t$，如果特权教师赋予其高于学生策略的概率，说明检索到的技能提供了认可信号（endorsement signal）：它支持了一种学生已经能够生成但尚未完全内化的在线策略行为。此类正向引导尤其适合进行蒸馏。",
+        "相反，如果特权教师对采样 token 赋予较低的概率，则需要更加审慎地解读该信号。负向差距（negative gap）固然可能意味着该 token 确实应当被抑制，但在基于技能条件的 OPSD 中，它也可能源于特权上下文的不稳定性：（1）技能质量（Skill Quality）：检索到的技能可能不相关、不完整或存在冗余。（2）技能利用（Skill Utilization）：即便检索到了相关技能，教师分支也可能未能将其有效转化为可靠的 token 级偏好（Chen et al., 2019）。（3）多轮漂移（Multi-turn Drift）：随着轨迹推进，教师与学生之间的差距往往会跨轮次不断扩大（图 3，中图），在连续决策中放大早期的不匹配（Ross et al., 2011）。我们在 Qwen2.5-3B-Instruct 上的初步研究表明，==负向差距 token 占所有 token 的比例超过 50%（图 3）==，这使得该问题具有普遍性。这促使我们对特权引导采取非对称处理：更加充分地信任正向的教师认可信号，同时更加保守地应用负向的教师拒绝信号。",
+        "由此引出一个清晰的认识：对于多轮智能体而言，==应当由 RL 担任主要的优化主干，而将 OPSD 退居为一个受到精细控制的辅助角色==。",
+        "但应如何控制这一辅助角色呢？RLSD（Yang et al., 2026a）直接使用自散度（self-divergence）来对 token 级的 RL 优势（advantages）进行重加权，但这会大幅放大参数更新——尤其是在教师与学生差距较大的训练初期（见图 2，右图）。",
+        "图 3：教师–学生差距分析。左图：按教师–学生差距值划分的 token 数量分布；中图：按多轮交互步数索引的平均教师–学生差距；右图：按单轮内部相对位置索引的平均教师–学生差距。",
+        "我们采用了截然不同的路径：将 OPSD 损失视为一个直接的辅助优化目标，保持由验证器驱动的 RL 策略损失原封不动，从而严格保留 RL 优势的语义与无偏性。为了克服多轮 OPSD 与特权引导的不稳定性，蒸馏并不在所有 token 上均匀执行；相反，我们通过一种自适应的平滑门控机制对 token 进行选择性蒸馏，而非依赖手工设计的僵化调度策略（如 Skill-SD（Wang et al., 2026a）和 HDPO（Ding, 2026））。受 TIP（Xu et al., 2026）的启发，我们利用 token 级信号（例如学生熵或教师–学生散度）来控制门控的激活程度。其核心理念十分简洁：==让每个 token 自主决定其自身所受监督的强度==。这造就了一种动态、自步调（self-paced）的课程机制，且作用于最精细的粒度：单个 token 级别。",
+        "我们在 Qwen2.5 和 Qwen3 模型家族上，针对三个多样化的大模型智能体基准测试验证了我们的方法：ALFWorld（Shridhar et al., 2020）、WebShop（Yao et al., 2022）和 Search-QA（Jin et al., 2025）。==在 7B 模型规模上，SDAR 相比 GRPO 取得了显著提升（ALFWorld 提升 +9.4%，Search-QA 提升 +7.0%，WebShop-Acc 提升 +10.2%）==，完全避免了朴素 GRPO+OPSD 的灾难性不稳定性，并在全部三种模型规模（包括 Qwen3-1.7B）下均稳定超越 Skill-SD 和 RLSD 等 RL–OPSD 混合方法。此外，鲁棒性分析表明，SDAR 性能随检索质量的下降而平缓衰减：==即便使用随机检索也能超越 GRPO 基线==，因为我们的门控设计能够过滤低质量技能带来的噪声，仅蒸馏有益信号。"
+      ]
+    },
+    {
+      "heading": "2.1 问题定义 / Problem Setup",
+      "pageHint": 3,
+      "paragraphs": [
+        "我们考虑一个在有限视野内与环境交互的多轮智能体。给定初始提示或任务描述 $x$，在第 $k$ 轮中，智能体接收观测 $o_k$，生成响应 $a_k$，随后环境返回下一轮观测 $o_{k+1}$。每次响应 $a_k$ 中既可能包含中间推理 token，也可能包含可执行动作 token。为了符号表示简洁，我们将一条轨迹中的所有有效响应 token 展平为单一的 token 序列：\n$$y = (y_1, \\dots, y_T) \\sim \\pi_\\theta(\\cdot \\mid x)$$\n其中 $\\pi_\\theta$ 表示学生策略，$T$ 为有效响应 token 的总数。在 token 位置 $t$ 处，我们将自学生（self-student）上下文记为：\n$$s_t = (x, y_{<t})$$\n并将自教师（self-teacher）上下文记为：\n$$s_t^+ = (x, c^+, y_{<t})$$\n其中 $c^+$ 表示==仅对教师分支可见的训练期特权上下文==，例如参考答案、技能（本文采用）或其他在测试阶段无法获取的辅助信息。",
+        "图 4：SDAR 框架示意图，该框架利用 token 级 OPSD 损失与验证器驱动的强化学习（RL）损失来训练多轮智能体。",
+        "**技能检索（Skills Retrieval）** 我们会检索与任务相关的技能——即编码了子目标分解或动作模板等领域特定知识的紧凑、结构化示例。我们实现了==四种不同质量的检索策略==，以评估框架对所检索上下文保真度的鲁棒性：(1) UCB 检索（UCB Retrieval）、(2) 关键词匹配（Keyword Matching, KM）、(3) 全量检索（Full Retrieval）以及 (4) 随机检索（Random Retrieval）。",
+        "技能检索被==建模为技能库 $E = \\{e_1, \\dots, e_M\\}$ 上的多臂老虎机（multi-armed bandit）问题==。对于每个到来的任务，UCB Retrieval 根据上置信界（Upper Confidence Bound, UCB）准则选择得分最高的单个技能文件：\n$$\\text{score}(e) = \\bar{r}(e) + c \\sqrt{\\frac{\\ln N_{\\text{ucb}}}{n(e)}} \\quad (1)$$\n其中，$\\bar{r}(e)$ 是此前将技能 $e$ 作为上下文提供时所获得的滑动平均奖励，$N_{\\text{ucb}}$ 是针对同一任务类型发起的检索查询总次数，$n(e)$ 是 $e$ 被选中的次数，而 $c$ 用于控制探索与利用之间的权衡。",
+        "关键词匹配（Keyword Matching）绕过了老虎机建模，转而通过将任务描述中的关键词与预定义类别标签进行匹配来识别任务场景，直接检索与匹配类别相关联的技能文件。"
+      ]
+    },
+    {
+      "heading": "2.2 优化目标 / Optimization Goals",
+      "pageHint": 4,
+      "paragraphs": [
+        "我们的方法被设计为叠加在标准策略优化 GRPO 损失之上的辅助目标。整体训练目标为：\n$$\\mathcal{L}(\\theta) = \\mathcal{L}_{\\text{GRPO}}(\\theta) + \\lambda_{\\text{SDAR}} \\cdot \\mathcal{L}_{\\text{SDAR}}(\\theta)$$\n其中，$\\mathcal{L}_{\\text{GRPO}}$ 为原始策略损失，$\\mathcal{L}_{\\text{SDAR}}$ 为==我们的同策略自蒸馏（on-policy self-distillation）目标==。",
+        "设 $m_t \\in \\{0, 1\\}$ 为指示 token $t$ 是否有效的回复掩码（response mask）。我们将掩码 token 平均（masked token averaging）定义为：\n$$\\text{Agg}(z_{1:T}) = \\frac{\\sum_{t=1}^{T} m_t z_t}{\\sum_{t=1}^{T} m_t}$$",
+        "**强化学习优化（RL Optimization）** 对于每个输入 $x$，GRPO 采样一组回复 $\\{y^{(i)}\\}_{i=1}^{G} \\sim \\pi_{\\theta}(\\cdot \\mid x)$，并根据环境奖励计算序列级优势（sequence-level advantage）$A^{(i)}$。利用参考策略 $\\pi_{\\text{ref}}$，GRPO 目标函数可写为：\n$$\\mathcal{L}_{\\text{GRPO}}(\\theta) = -\\frac{1}{G} \\sum_{i=1}^{G} \\text{Agg}\\left( \\min\\left( r_t^{(i)} A^{(i)}, \\text{clip}\\left( r_t^{(i)}, 1 - \\epsilon, 1 + \\epsilon \\right) A^{(i)} \\right) \\right) + \\beta \\cdot \\frac{1}{G} \\sum_{i=1}^{G} \\text{Agg}\\left( D_{\\text{KL}}\\left( \\pi_{\\theta}(\\cdot \\mid s_t^{(i)}) \\parallel \\pi_{\\text{ref}}(\\cdot \\mid s_t^{(i)}) \\right) \\right) \\quad (2)$$\n其中，$r_t^{(i)} = \\pi_{\\theta}(y_t^{(i)} \\mid s_t^{(i)}) / \\pi_{\\theta_{\\text{old}}}(y_t^{(i)} \\mid s_t^{(i)})$ 为重要性采样比率。",
+        "**OPSD 优化（OPSD Optimization）** 在固定的 token 位置 $t$ 处，教师模型和学生模型分别诱导出条件 token 分布 $\\pi_T(\\cdot \\mid s_t^+)$ 和 $\\pi_{\\theta}(\\cdot \\mid s_t)$。逐 token 的逆向 KL 散度（reverse KL divergence）定义为：\n$$D_{\\text{RKL}}^{(t)} = D_{\\text{KL}}\\left(\\pi_{\\theta}(\\cdot \\mid s_t) \\parallel \\pi_T(\\cdot \\mid s_t^+)\\right) = \\sum_{v \\in \\mathcal{V}} \\pi_{\\theta}(v \\mid s_t) \\log \\frac{\\pi_{\\theta}(v \\mid s_t)}{\\pi_T(v \\mid s_t^+)}$$",
+        "为了在不计算高昂的全词表求和的情况下高效地推导出重要性信号，我们在学生模型采样的 token $y_t \\sim \\pi_{\\theta}(\\cdot \\mid s_t)$ 上采用单样本估计。对该估计值取负，即可直接得到==教师-学生对数概率差（Teacher-Student log-probability gap）$\\Delta_t$==：\n$$\\Delta_t = -\\widehat{D}_{\\text{RKL}}^{(t)} = \\log \\pi_T(y_t \\mid s_t^+) - \\log \\pi_{\\theta}(y_t \\mid s_t)$$"
+      ]
+    },
+    {
+      "heading": "2.3 Token 级门控 / Token-Level Gating",
+      "pageHint": 5,
+      "paragraphs": [
+        "其核心思想在于==将特权教师引导转化为 token 级信任权重，同时保持验证器驱动的强化学习目标不变==。我们引入了一个 token 级门控 $g_t \\in [0, 1]$，用于对每个学生采样 token 上的 OPSD 信号进行调制，并将其应用于采样 token 替代目标（sampled-token surrogate），从而使不同的门控策略共享相同的优化形式。",
+        "令 $\\Delta_t = \\text{sg}\\left(\\log \\pi_{\\theta}^+(y_t \\mid s_t^+) - \\log \\pi_{\\theta}(y_t \\mid s_t)\\right)$ 表示学生采样 token 上经梯度截断（detached）的教师-学生对数概率差，并令 $h_t = -\\sum_{v \\in \\mathcal{V}} \\pi_{\\theta}(v \\mid s_t) \\log \\pi_{\\theta}(v \\mid s_t)$ 表示位置 $t$ 处的学生模型熵。我们将每个原始分数与逻辑斯蒂 sigmoid 函数 $\\sigma$ 复合，使得每个门控都平滑、可微且自然有界于 $(0, 1)$ 区间内。锐度参数 $\\beta > 0$ 控制着保守衰减与强激活之间的过渡平滑度。",
+        "我们实例化了三种互补的门控策略：\n1. **熵门控（Entropy gating）**：$g_t = \\sigma(\\beta h_t)$，针对学生模型最不确定的高熵位置。\n2. **差值门控（Gap gating）**：$g_t = \\sigma(\\beta \\Delta_t)$，为得到特权教师认可的正差值 token 分配更大权重，同时衰减负差值 token。\n3. **软或门控（Soft-OR gating）**：$g_t = \\sigma(\\beta [1 - (1 - h_t)(1 - \\Delta_t)])$，将学生不确定性与教师-学生差值相结合，作为另一种替代门控策略。",
+        "在所有情况下，门控均通过 $\\text{sg}(\\cdot)$ 截断梯度，因此梯度仅流经学生对数概率。token 级损失为：\n$$\\ell_t^{\\text{SDAR}} = g_t \\cdot \\left(\\log \\pi_{\\theta}^+(y_t \\mid s_t^+) - \\log \\pi_{\\theta}(y_t \\mid s_t)\\right), \\quad \\mathcal{L}_{\\text{SDAR}} = \\text{Agg}(\\ell_t^{\\text{SDAR}})$$",
+        "通过差值门控，sigmoid 门控实现了==非对称的 token 级调制：正差值 token 获得更强的辅助蒸馏，而负差值 token 则被柔和地衰减==。我们还在附录 A 中提供了关于该设计的理论分析。"
+      ]
+    },
+    {
+      "heading": "3 实验 / Experiment",
+      "pageHint": 6,
+      "paragraphs": [
+        "表 1：在 ALFWorld、Search-QA 和 WebShop 任务上的性能表现。我们报告了 ALFWorld 上的成功率（%）、Search-QA 上的准确率（%）以及 WebShop（128 个任务）上的得分（Score）/准确率（Acc，%）。`*` 表示在验证时结合技能（validation with skills）。最优与次优结果已突出显示。",
+        "| 方法 (Method) | Pick | Look | Clean | Heat | Cool | Pick2 | Avg | NQ | Triv | Pop | Hotp | 2Wk | MuS | Bam | Avg | Score | Acc |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| **Qwen2.5-3B-Instruct** | | | | | | | | | | | | | | | | | |\n| Vanilla | 44.4 | 11.1 | 6.2 | 15.4 | 28.6 | 12.5 | 21.9 | 24.6 | 48.1 | 31.0 | 26.3 | 25.3 | 7.2 | 59.7 | 31.7 | 6.7 | 0.8 |\n| Skill-Prompt* | 51.7 | 66.7 | 48.4 | 0.0 | 4.3 | 10.0 | 28.9 | 23.7 | 46.2 | 30.6 | 24.4 | 22.1 | 7.5 | 12.5 | 23.9 | 0.2 | 0.8 |\n| OPSD | 48.8 | 41.7 | 16.7 | 0.0 | 15.8 | 16.7 | 28.1 | 0.1 | 0.1 | 0.1 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 11.3 | 3.1 |\n| GRPO | 91.2 | 62.5 | 96.2 | 61.9 | 65.0 | 47.4 | 75.0 | 39.3 | 60.6 | 41.1 | 37.4 | 34.6 | 15.4 | 26.4 | 36.4 | 79.8 | 63.3 |\n| Skill-GRPO | 88.9 | 71.4 | 58.8 | 70.6 | 40.7 | 29.2 | 60.2 | 43.5 | 58.8 | 43.0 | 36.8 | 32.2 | 11.7 | 12.5 | 34.1 | 77.3 | 60.9 |\n| Skill-GRPO* | 94.3 | 57.1 | 100 | 66.7 | 73.1 | 57.1 | 80.5 | 44.3 | 59.6 | 44.3 | 39.0 | 36.1 | 14.5 | 14.9 | 36.1 | 76.3 | 66.4 |\n| GRPO+OPSD | 100 | 82.4 | 85.7 | 75.0 | 70.0 | 60.0 | 81.2 | 44.9 | 61.2 | 45.2 | 40.4 | 38.5 | 16.0 | 66.1 | 44.6 | 77.8 | 66.4 |\n| Skill-SD | 88.2 | 50.0 | 96.2 | 52.4 | 65.0 | 57.9 | 73.4 | 44.4 | 60.4 | 44.0 | 39.5 | 40.4 | 15.4 | 64.9 | 44.1 | 75.9 | 64.0 |\n| RLSD | 87.9 | 75.0 | 90.9 | 75.0 | 73.1 | 68.4 | 79.7 | 41.5 | 58.6 | 42.3 | 40.4 | 40.2 | 16.8 | 66.9 | 43.8 | 84.4 | 66.4 |\n| SDAR | 97.1 | 62.5 | 100 | 61.9 | 75.0 | 84.2 | ==84.4== | 44.8 | 58.1 | 44.3 | 38.6 | 36.2 | 15.7 | 66.1 | 43.4 | ==85.0== | ==68.0== |\n| **Qwen2.5-7B-Instruct** | | | | | | | | | | | | | | | | | |\n| Vanilla | 36.1 | 22.2 | 3.1 | 0.0 | 0.0 | 0.0 | 12.5 | 25.2 | 50.8 | 29.5 | 29.0 | 29.0 | 10.4 | 63.7 | 33.9 | 5.9 | 1.6 |\n| Skill-Prompt* | 51.7 | 50.0 | 32.3 | 5.3 | 4.3 | 0.0 | 23.4 | 30.9 | 52.1 | 32.7 | 32.7 | 27.9 | 12.7 | 66.1 | 36.4 | 1.7 | 0.8 |\n| OPSD | 50.0 | 60.0 | 22.7 | 21.4 | 17.6 | 9.5 | 32.8 | 8.8 | 8.6 | 17.5 | 2.5 | 4.2 | 0.5 | 1.2 | 6.2 | 4.5 | 2.3 |\n| GRPO | 91.2 | 87.5 | 96.2 | 81.0 | 65.0 | 57.9 | 81.2 | 45.1 | 63.7 | 44.0 | 43.6 | 43.2 | 16.8 | 37.6 | 42.0 | 80.9 | 72.6 |\n| Skill-GRPO | 88.5 | 66.7 | 65.2 | 61.1 | 57.7 | 73.1 | 69.5 | 45.2 | 63.7 | 45.7 | 43.1 | 43.3 | 19.6 | 21.4 | 40.3 | 80.4 | 71.9 |\n| Skill-GRPO* | 100 | 83.3 | 96.4 | 83.3 | 75.0 | 78.9 | 88.3 | 44.8 | 63.0 | 45.1 | 43.7 | 43.7 | 20.5 | 71.4 | 47.5 | 87.0 | 81.2 |\n| GRPO+OPSD | 91.4 | 61.5 | 100 | 87.5 | 76.5 | 52.2 | 80.4 | 47.3 | 64.5 | 46.9 | 43.8 | 39.3 | 18.0 | 69.4 | 47.0 | 86.8 | 76.5 |\n| Skill-SD | 93.9 | 93.8 | 90.9 | 100 | 69.2 | 68.4 | 85.1 | 47.1 | 64.5 | 47.8 | 44.2 | 42.1 | 20.2 | 69.0 | 47.8 | 86.1 | 76.5 |\n| RLSD | 100 | 87.5 | 92.3 | 58.8 | 80.0 | 65.2 | 82.0 | 46.8 | 63.0 | 44.4 | 45.5 | 48.9 | 21.5 | 73.0 | 49.0 | 87.4 | 77.3 |\n| SDAR | 94.7 | 75.0 | 100 | 86.7 | 68.2 | 78.9 | 85.9 | 46.3 | 63.5 | 48.2 | 43.8 | 48.4 | 19.6 | 73.0 | ==49.0== | ==89.4== | ==82.8== |\n| **Qwen3-1.7B-Instruct** | | | | | | | | | | | | | | | | | |\n| Vanilla | 25.0 | 22.2 | 3.1 | 0.0 | 21.4 | 4.2 | 12.5 | 29.4 | 46.9 | 37.0 | 23.5 | 19.6 | 6.4 | 10.5 | 24.8 | 46.5 | 4.7 |\n| Skill-Prompt* | 10.3 | 50.0 | 16.1 | 0.0 | 0.0 | 5.0 | 9.4 | 29.4 | 46.5 | 36.2 | 22.9 | 20.8 | 4.3 | 10.1 | 24.3 | 23.0 | 2.3 |\n| OPSD | 26.3 | 33.3 | 9.1 | 0.0 | 4.5 | 5.3 | 14.1 | 4.2 | 8.3 | 4.6 | 6.6 | 15.3 | 0.7 | 1.2 | 5.8 | 47.4 | 9.3 |\n| GRPO | 71.1 | 41.7 | 36.4 | 40.0 | 31.8 | 31.6 | 46.1 | 40.0 | 58.9 | 43.5 | 35.4 | 30.3 | 12.0 | 65.7 | 40.8 | 67.3 | 38.3 |\n| Skill-GRPO | 27.6 | 54.5 | 22.7 | 27.3 | 0.0 | 19.2 | 21.1 | 39.2 | 58.6 | 43.9 | 35.2 | 28.2 | 11.5 | 66.1 | 40.4 | 73.4 | 46.1 |\n| Skill-GRPO* | 31.4 | 42.9 | 51.9 | 8.3 | 11.5 | 7.1 | 28.1 | 38.0 | 58.4 | 43.9 | 36.3 | 29.0 | 12.5 | 66.9 | 40.7 | 80.4 | 50.0 |\n| GRPO+OPSD | 38.2 | 50.0 | 30.8 | 28.6 | 30.0 | 21.1 | 32.0 | 40.7 | 58.9 | 45.0 | 37.0 | 34.6 | 13.3 | 65.7 | 42.2 | 70.7 | 38.3 |\n| Skill-SD | 52.9 | 37.5 | 69.2 | 42.9 | 60.0 | 36.8 | 52.3 | 39.1 | 57.5 | 45.4 | 34.8 | 34.1 | 10.7 | 64.1 | 40.8 | 81.8 | 53.9 |\n| RLSD | 50.0 | 37.5 | 61.5 | 19.0 | 50.0 | 21.1 | 42.2 | 38.6 | 57.3 | 43.0 | 34.5 | 34.1 | 11.5 | 65.3 | 40.6 | 74.0 | 50.8 |\n| SDAR | 73.5 | 25.0 | 76.9 | 33.3 | 40.0 | 36.8 | ==53.9== | 39.7 | 58.9 | 45.3 | 35.9 | 35.5 | 12.6 | 65.3 | 41.9 | 76.8 | ==58.6== |",
+        "**基准测试（Benchmarks）** 我们在 ALFWorld (Shridhar et al., 2020)、Search-based QA (Jin et al., 2025) 和 WebShop (Yao et al., 2022) 上对我们的方法进行了评估。ALFWorld 是一款与 ALFRED 具身智能基准对齐的文本交互游戏，包含 3,827 个任务实例，涵盖六类常见家居活动：Pick and Place (Pick)、Look at Obj in Light (Look)、Pick Clean then Place in Recep (Clean)、Pick Heat then Place in Recep (Heat)、Pick Cool then Place in Recep (Cool) 以及 Pick Two Obj and Place (Pick2)。Search-based QA 包含多个广泛使用的搜索增强问答基准，包括单跳问答数据集（NQ (Kwiatkowski et al., 2019)、TriviaQA (Joshi et al., 2017) 和 PopQA (Mallen et al., 2023)）以及多跳问答数据集（HotpotQA (Yang et al., 2018)、2Wiki (Ho et al., 2020)、MuSiQue (Trivedi et al., 2022) 和 Bamboogle (Press et al., 2023)）。WebShop 是一个基于网页的复杂交互环境，旨在真实在线购物场景中测试 LLM 智能体。智能体需在逼真的网页界面中导航，以查找并购买符合用户规格的商品。我们在验证集中选取了 128 个固定任务，这与 Feng et al. (2025) 的设置保持一致。",
+        "**实现细节（Implementation Details）** 我们使用 SDAR 在 8 张 H800 GPU 上对 Qwen2.5-Instruct 和 Qwen3-Instruct 系列模型训练 150 步。对于 ALFWorld，我们采用 GiGPO (Feng et al., 2025) 的训练数据划分，每个批次采样 16 个任务，每个提示（prompt）采样 8 条 rollout 轨迹，最大提示长度为 2,048 个 token。对于 Search-QA，我们遵循 Search-R1 (Jin et al., 2025) 的实验设置，使用 E5 (Wang et al., 2022) 作为检索器；训练数据抽取自 NQ 和 HotpotQA，因此这两个基准作为==域内（in-domain）评估==，而其余数据集则作为==域外（out-of-domain）评估==。每个批次采样 128 个任务，最大提示长度为 4,096 个 token。对于 WebShop，选取了 1,000 个任务用于（后文接续下一页）",
+        "进行训练，每个批次采样 16 个任务，每个提示词生成 8 条轨迹（rollout），最大提示词长度为 4,096 个 token。我们在全部三个环境中均采用来自 SkillRL（Xia et al., 2026）的 SkillBank。在实验中，我们将 $\\lambda_{\\text{SDAR}}$ 设为 $0.01$，$\\beta$ 设为 $5.0$。",
+        "**基线方法（Baselines）。** 我们在三个基础模型上将 SDAR 与三类方法进行对比：（1）**免训练方法（Training-free methods）**：Skill-Prompt 通过关键词匹配（KM）从 SkillBank 中检索与任务相关的技能，并在推理时将其前置拼接到输入提示词中。（2）**后训练方法（Post-training methods）**：如 GRPO（Shao et al., 2024）、OPSD（Zhao et al., 2026）以及 Skill-GRPO。Skill-GRPO 通过 KM 检索技能并将其注入训练提示词来增强 GRPO；在测试时，它既可以携带检索到的技能运行（记为 Skill-GRPO*），也可以不携带技能运行。（3）**混合方法（Hybrid methods）**：将 RL 与特权知识蒸馏相结合的方法，如 GRPO+OPSD、Skill-SD（Wang et al., 2026a）和 RLSD（Yang et al., 2026a）。GRPO+OPSD 仅在 GRPO 训练的基础上简单地将 OPSD 蒸馏损失作为辅助目标加入。SDAR 及其他所有基线方法的算法细节均详述于附录 A。"
+      ]
+    },
+    {
+      "heading": "3.1 主要结果 / Main Results",
+      "pageHint": 7,
+      "paragraphs": [
+        "**整体性能。** 如表 1 所示，SDAR 展现出卓越的性能，==在几乎所有实验设置下均取得了最优或次优的结果==。与 GRPO 相比，它带来了显著提升：在 Qwen2.5-3B 上，ALFWorld 提升了 +9.4%（84.4 对比 75.0），Search-QA 提升了 +7.0%，WebShop-Acc 提升了 +4.7%，且在 7B 模型上也取得了同样一致的改进。独立运行的 OPSD 会发生灾难性崩溃（在 Search-QA 上接近零分），而朴素的 GRPO+OPSD 组合由于无界的蒸馏梯度压倒了 RL 信号，在 Qwen3-1.7B 上性能严重退化（32.0 对比 46.1）；与之不同，SDAR 避免了上述不稳定性并维持了稳定的收益。通过其自适应门控机制，SDAR 确保了跨所有模型规模的稳定优化与一致提升。",
+        "**技能内化。** 除了整体性能外，SDAR 成功实现了特权知识的内化，而非在推理阶段表面地依赖外部技能（Lu et al., 2026c）。当在无技能条件下测试时，Skill-GRPO 的性能出现大幅下滑（例如在 ALFWorld-3B 上从 80.5 降至 60.2），甚至因有害的分布依赖而逊于原生 GRPO；相比之下，==SDAR 在推理阶段无需任何外部技能==，却在大多数设置下超越了带有技能增强的 Skill-GRPO*，在 ALFWorld-3B 上达到 84.4，在 ALFWorld-1.7B 上更是取得了惊人的 53.9（对比 28.1）。这些一致的收益证实，我们的 token 级门控蒸馏真正将底层知识迁移到了策略参数之中。",
+        "**强泛化能力。** 与 Skill-SD 和 RLSD 等混合基线方法相比，SDAR 还表现出更强的泛化能力。在 Qwen2.5-3B 上，SDAR 在 ALFWorld（84.4 对比 Skill-SD 的 73.4 和 RLSD 的 79.7）以及 WebShop 上均超越了这两种方法。这一优势在更具挑战性的 Qwen3-1.7B 模型上尤为突出，在该模型规模下，较小的模型往往难以有效利用检索到的技能。在此场景中，Skill-GRPO 在 ALFWorld 上跌至 21.1%，远低于 GRPO 的 46.1%，而 RLSD 仅达到 42.2%；相比之下，SDAR 取得了 53.9% 的最高分数。通过==削弱不确定的负向教师指导、同时保留正向的教师认可==，我们的门控机制提供了一种更鲁棒的方式来融合特权知识，而不会牺牲泛化能力。"
+      ]
+    },
+    {
+      "heading": "3.2 训练动态 / Training Dynamics",
+      "pageHint": 7,
+      "paragraphs": [
+        "为阐明 SDAR 在整个 RL 优化过程中的自适应行为，我们在图 5 中监测了 Qwen2.5-7B 骨干模型在 ALFWorld 上的两个关键指标。（a）显示平均教师-学生对数概率差（$\\bar{\\Delta} = \\mathbb{E}_t[\\Delta_t]$）始终保持为负，表明特权教师平均而言对采样 token 分配了低于学生模型的概率。这揭示了特权指导机制中的部分非对称信任现象——在此情形下，朴素蒸馏会主动损害模型性能。关键在于，==$\\bar{\\Delta}$ 稳步向零收敛，证实门控机制成功识别并提升了教师确实能够提供有益信号的特定 token 子集的权重==。为进一步验证这一自适应过滤作用，（b）追踪了门控激活率（即满足 $g_t > 0.5$ 的 token 比例）。在训练初期的绝大部分时间内，该比例严格保持在 0.5 以下，正确地抑制了携带负向信号的 token；然而，随着学生策略的不断演进，该比例逐渐上升，反映出越来越多的 token 进入了具有建设性教师指导的区间。",
+        "图 5：训练动态。Qwen2.5-7B-Instruct 在 ALFWorld 上训练期间的平均教师-学生概率差（左）与门控激活率（右）。",
+        "表 2：不同技能检索方法的鲁棒性测试。\n\n| 方法 (Method) | ALFWorld | WebShop-Score | WebShop-Acc |\n| :--- | :---: | :---: | :---: |\n| UCB | 86.8 (+5.6) | 87.5 (+6.6) | 81.2 (+8.6) |\n| KM | 85.9 (+4.7) | 89.4 (+8.5) | 82.8 (+10.2) |\n| Full | 83.2 (+2.0) | 87.2 (+6.3) | 78.1 (+5.5) |\n| Random | 83.1 (+1.9) | 82.5 (+1.6) | 73.6 (+1.0) |\n| w/o OPSD | 81.2 | 80.9 | 72.6 |"
+      ]
+    },
+    {
+      "heading": "3.3 鲁棒性分析 / Robust Analysis",
+      "pageHint": 8,
+      "paragraphs": [
+        "为回应关于 SDAR 是否高度依赖高质量技能检索的现实关切，我们固定最优配置（$\\lambda = 0.01, \\beta = 5.0$），并在四个检索质量层级上评估了模型性能（表 2）。全部四种检索策略均一致超越了纯 GRPO 基线（w/o OPSD）。==即便是不具备任何任务感知能力的随机检索（Random Retrieval），也能在 ALFWorld、WebShop-Score 和 WebShop-Acc 上分别带来 +1.9、+1.6 和 +1.0 的提升==。更高质量的检索进一步放大了这些收益：关键词匹配（Keyword Matching）取得了 +4.7 / +8.5 / +10.2 的提升，甚至在 WebShop 上超越了 UCB。",
+        "这些结果印证了我们对非对称特权指导的观察。低质量的检索可能会引入不匹配或不稳定的教师信号，尤其是来自无关技能的负向指导。SDAR 并没有无差别地盲从此类信号，而是利用 token 级门控保留正向的教师认可，同时柔和地衰减不确定的负向否定信号。因此，性能增益在不同的检索质量下均保持稳健，表明这种提升主要源自门控蒸馏本身，而非仅仅依赖检索保真度。"
+      ]
+    },
+    {
+      "heading": "3.4 消融实验 / Ablation Studies",
+      "pageHint": 8,
+      "paragraphs": [
+        "**Token 级门控策略。** 如图 6 所示，==教师-学生差值门控（Teacher-Student Gap gating）一致优于第 2.3 节介绍的熵门控与 soft-OR 门控策略==，取得了更高的渐近成功率（约 0.84），并在前 100 步之后呈现出更陡峭的性能爬升曲线。我们将这一优势归因于教师-学生差值（$\\Delta_t$）作为重要性信号的直接性，它能够精确度量教师模型对学生所选 token 的分歧程度。相比之下，熵（$h_t$）仅是一种间接代理指标，可能会在不确定但已被妥善处理的 token 上误触发；而 soft-OR 只要单一分数略大就会触发，从而稀释了门控信号并降低了选择性。其余所有实验均默认采用差值门控。",
+        "图 6：Qwen2.5-3B-Instruct 上 Token 级门控策略的消融实验。",
+        "图 7：Qwen2.5-3B-Instruct 上 $\\beta$ 的消融实验。",
+        "图 8：Qwen2.5-3B-Instruct 上 $\\lambda$ 的消融实验。",
+        "图 9：Qwen2.5-7B-Instruct 上 $L_{\\text{SDAR}}$ 损失类型的消融实验。",
+        "**锐度参数 $\\beta$。** 图 7 评估了 sigmoid 锐度在 $\\beta \\in \\{0, 1, 5, 10\\}$ 范围内的影响，其中 $\\beta = 0$ 表示完全移除门控机制（即均匀蒸馏）。==最优性能在 $\\beta = 5$ 时取得==，该取值有效平衡了两种截然不同的失效模式：过小的 $\\beta$（包括无门控基线）会无差别地施加蒸馏，从而继承了朴素 OPSD 在多轮交互中的不稳定性；相反，过大的 $\\beta$ 会将门控严格二值化，剥夺了对边界 token 分配部分信用（partial credit）所需的平滑调节能力。",
+        "**蒸馏系数 $\\lambda$。** 图 8 对蒸馏权重 $\\lambda_{\\text{SDAR}} \\in \\{0.001, 0.01, 0.1\\}$ 进行了扫描实验，结果表明 ==$\\lambda = 0.01$ 能够提供最优且稳定的互补信号，而不会干扰主 RL 优化目标==。当 $\\lambda$ 增至 $0.1$ 时，蒸馏梯度会压倒性地主导策略更新；由于在多轮交互设定下教师模型平均而言并不比学生模型更自信（如图 5 中的负差值所示），这一权重过高的项会迫使学生模型转向次优行为，导致性能严重下滑并掩盖 GRPO 奖励信号。反之，$\\lambda = 0.001$ 所施加的纠正压力不足，难以对 RL 过程产生实质性辅助，从而证实了采用经过精细校准的适中系数的必要性。",
+        "**蒸馏目标函数。** 图 9 在 Qwen2.5-7B 上比较了三种 token 级匹配目标：反向 KL 散度（reverse KL，我们的默认设置）、前向 KL 散度（forward KL）以及 Jensen–Shannon 散度（JSD），其中 JSD 定义为相对于混合分布的对称平均……",
+        "$M_t = \\frac{1}{2}\\big(\\pi_\\theta(\\cdot \\mid s_t) + \\pi_T(\\cdot \\mid s_t^+)\\big)$：\n$$D_{\\mathrm{JSD}}^{(t)} = \\frac{1}{2} D_{\\mathrm{KL}}\\big(\\pi_\\theta(\\cdot \\mid s_t) \\parallel M_t\\big) + \\frac{1}{2} D_{\\mathrm{KL}}\\big(\\pi_T(\\cdot \\mid s_t^+) \\parallel M_t\\big).$$",
+        "反向 KL 散度（Reverse KL）明显优于另外两种替代方案，这与我们在第 2.2 节中的设计理念完全一致：反向形式 $D_{\\mathrm{KL}}(\\pi_\\theta \\parallel \\pi_T)$ 本质上具有==寻模（mode-seeking）特性==（Murphy, 2012），能够促使学生模型仅将概率质量集中在教师模型所支持的模态上。在我们的部分“弱”教师信号场景中——教师模型本身经常迷失方向——这种选择性至关重要，因为反向 KL 会自然地降低教师概率较低的词元（token）的权重，从而与显式门控机制实现无缝互补。相比之下，前向 KL（Forward KL）的覆盖模态（mode-covering）特性会迫使学生模型将概率质量分散到所有教师模型支持的词元上，不加区分地吸收不可靠的引导信号；而 JSD 作为一种对称折中方案，继承了这种不利的覆盖模态倾向，最终仅取得居中的性能表现。"
+      ]
+    },
+    {
+      "heading": "4.1 智能体强化学习 / Agentic RL",
+      "pageHint": 10,
+      "paragraphs": [
+        "近期面向大语言模型（LLM）的强化学习进展在可验证推理任务上展现出了强大的有效性（Shao et al., 2024; Yu et al., 2025; Guo et al., 2025; Yao et al., 2026; Chen et al., 2026）。在此基础之上，LLM 正越来越多地从静态推理问题扩展到在动态、开放世界环境中运行的自主智能体，涵盖图形用户界面（GUI）自动化（Ye et al., 2025）、游戏交互（Shridhar et al., 2020）以及具身控制（Wang et al., 2023）等领域。在这些场景中，智能体必须基于环境观测与反馈做出序贯决策，这使得智能体强化学习（agentic RL）成为提升其决策能力的==关键后训练方法==（Lu et al., 2025; Dong et al., 2025; Feng et al., 2025; Lu et al., 2026a;b; Shi et al., 2026）。"
+      ]
+    },
+    {
+      "heading": "4.2 在策略自蒸馏 / OPSD",
+      "pageHint": 10,
+      "paragraphs": [
+        "在策略蒸馏（On-policy distillation，OPD）在学生模型自身生成的序列上施加监督，从而避免了离线分布失配问题（Agarwal et al., 2024; Gu et al., 2026）。GKD 类方法（Agarwal et al., 2024; Wen et al., 2023）通过最小化词元级散度进行优化，但需要完整的词表级教师分布；而 PG 类方法（Yang et al., 2026a; Xu et al., 2026）将分布差异转化为词元级奖励，却存在更新方差过高的风险。针对多轮智能体场景，TCOD（Wang et al., 2026b）采用轮次级课程学习来缓解累积偏移（compounding drift），但依赖于僵化的调度策略。在策略自蒸馏（On-Policy Self-Distillation，OPSD）（Zhao et al., 2026; He et al., 2026）则进一步消除了对独立教师模型的需求，仅通过以特权上下文（privileged context）为条件即可实现自蒸馏。",
+        "**混合方法（Hybrid Methods）** 近期工作探索了将 RL 与蒸馏相结合以发挥二者的互补优势（Wang et al., 2026a; Yang et al., 2026a; Ding, 2026），但受限于僵化的人工调度策略或显著不稳定的梯度更新。相比之下，我们的方法将蒸馏视为一个严格分离的辅助目标，并引入自适应、有界的词元级门控机制，在==保留 RL 优势函数无偏性的同时，仅选择性地注入有益的教师信号==。"
+      ]
+    },
+    {
+      "heading": "5 结论 / Conclusion",
+      "pageHint": 10,
+      "paragraphs": [
+        "我们提出了 SDAR，通过一个 sigmoid 门控机制让每个词元自主调节其蒸馏强度，从而在多轮智能体训练中调和了 RL 与 OPSD 之间的矛盾。该设计==将 RL 保留为无偏优化主干，同时选择性地提取有益的教师信号==。在三个基准测试集和三种模型规模上的实验结果证实，SDAR 相比纯 RL 及混合基线方法均取得了一致的性能提升。"
+      ]
+    }
+  ]
+}

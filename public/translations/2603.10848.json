@@ -1,0 +1,246 @@
+{
+  "id": "2603.10848",
+  "titleZh": "V₀.₅：将通用价值模型作为稀疏强化学习采样的先验",
+  "takeaways": [
+    "提出 ==V₀.₅==，将冻结通用价值模型 V₀ 作为先验与==稀疏采样均值自适应收缩融合==。",
+    "基于实时假设检验与 ==OSLA 序贯预算分配==，仅在先验出现严重幻觉时按需追加采样。",
+    "即使每题仅采 4 条轨迹也能稳定梯度，六大数学基准上==较 GRPO 与 DAPO 提升超 10%==。"
+  ],
+  "bodyPages": 12,
+  "fullText": true,
+  "sections": [
+    {
+      "heading": "标题与作者 / Title & Authors",
+      "pageHint": 1,
+      "paragraphs": [
+        "$V_{0.5}$：通用价值模型作为稀疏 RL Rollout 的先验（$V_{0.5}$: Generalist Value Model as a Prior for Sparse RL Rollouts）",
+        "Yi-Kai Zhang$^{1,2,3}$, Yueqing Sun$^3$, Hongyan Hao$^3$, Qi Gu$^{3,\\#}$, Xunliang Cai$^3$, De-Chuan Zhan$^{1,2}$, Han-Jia Ye$^{1,2,\\#}$\n$^1$ 南京大学人工智能学院（School of Artificial Intelligence, Nanjing University）\n$^2$ 南京大学计算机软件新技术全国重点实验室（National Key Laboratory for Novel Software Technology, Nanjing University）\n$^3$ 美团，中国（Meituan, China）\n项目主页：https://now-join-us.github.io/V0_5"
+      ]
+    },
+    {
+      "heading": "摘要 / Abstract",
+      "pageHint": 1,
+      "paragraphs": [
+        "在可验证奖励强化学习（RLVR）中，构建一个鲁棒的优势基线（advantage baseline）对策略梯度至关重要，它能有效引导策略模型强化预期行为。近期研究提出了通用价值模型（Generalist Value Models，例如 $V_0$），它通过在上下文中显式编码模型能力来实现预训练的价值估计，从而无需在训练策略模型的同时同步更新价值模型。在本文中，我们提出了 $V_{0.5}$，将此类价值模型预测的基线（作为先验）与稀疏 rollout 得到的经验均值进行自适应融合，由此构建了一个兼顾计算效率与极低方差的鲁棒基线。具体而言，我们引入了实时统计检验与动态预算分配机制，以在稀疏采样导致的高方差与价值模型先验所固有的系统性偏差（或幻觉）之间取得平衡。通过构建假设检验来实时评估先验的可靠性，系统能够按需动态分配额外的 rollout 预算。该机制最小化了基线估计器的均方误差（MSE），即便在组大小（group size）仅为 4 的极端稀疏条件下，也能保证稳定的策略梯度。在六个数学推理基准上的大量评估表明，==$V_{0.5}$ 显著优于 GRPO 和 DAPO，实现了更快的收敛速度以及超过 10% 的性能提升==。",
+        "图 1：$V_{0.5}$ 在六个不同数学推理基准上的性能表现，展示出其优于 GRPO（Shao et al., 2024）和 DAPO（Yu et al., 2025）的表现，实现了更快的收敛速度以及超过 10% 的性能提升。"
+      ]
+    },
+    {
+      "heading": "1. 引言 / Introduction",
+      "pageHint": 2,
+      "paragraphs": [
+        "在大语言模型（LLMs）的后训练阶段，可验证奖励强化学习（RLVR）已成为增强复杂推理能力的标准范式（Team et al., 2026; Yang et al., 2025; Comanici et al., 2025）。对于该范式下的策略梯度方法而言，构建一个鲁棒的优势基线对稳定训练至关重要（Williams, 1992; Greensmith et al., 2004; Schulman et al., 2018）。目前，基线估计主要依赖两种途径：（1）蒙特卡洛采样（Monte Carlo Sampling，例如 GRPO（DeepSeek-AI et al., 2025）），通过在线 rollout 计算经验奖励均值；（2）参数化价值模型（Parameterized Value Models，例如 PPO（Schulman et al., 2017）），通过一个独立模型来预测期望回报。这两种方法均面临显著局限。虽然经验采样能够保证无偏估计，但长程任务的高昂计算成本迫使人们采用稀疏 rollout；这种稀疏性使经验均值暴露于严重的统计方差之下，从而可能损害训练稳定性。相反，参数化价值模型虽然降低了这种方差，但需要昂贵的同步训练，并且由于分布外（OOD）泛化能力较差，容易引入系统性偏差。",
+        "近期研究凸显了通用价值模型（例如 $V_0$（Zhang et al., 2026））的潜力。通过在上下文中显式编码模型能力，$V_0$ 无需进行参数更新即可估计任意模型在未见提示词上的预期表现。它并非同步训练一个耦合的评论家模型（critic），而是通过一个完全独立且冻结的模型生成预测。由于这一价值估计独立于实际的在线 rollout 并先于其生成，因此它可作为优势基线的统计先验。在稀疏 rollout 条件下，该先验能够提供即时指导。然而，与任何通用模型一样，$V_0$ 在评估新颖或过于复杂的分布外（OOD）提示词时，容易产生幻觉或有偏预测。因此，一个关键挑战随之浮现：==我们如何才能安全地将这一静态先验融入稀疏在线 rollout 的经验基线估计中，使策略模型既能受益于先验降低方差的特性，又不会被其偶发的幻觉所破坏？==",
+        "在本文中，我们提出了 $V_{0.5}$，一个旨在系统性解决这一困境的自适应基线估计与预算分配框架。$V_{0.5}$ 通过两项紧密耦合的机制运行：（1）它将价值模型的先验与经验稀疏 rollout 安全融合，以构建更加鲁棒的优势估计；（2）它根据先验预测与在线观测之间的实时统计冲突，自适应地扩展 rollout 预算。该框架旨在当预测可靠时充分利用通用先验来抑制稀疏采样的高方差，同时仅在统计学上确有必要修正基线时才隔离先验并动态分配额外预算，从而严格限制幻觉带来的影响。具体而言，$V_{0.5}$ 通过以下组件实现这一目标：",
+        "• 经验收缩融合（Empirical Shrinkage Fusion）：对于固定数量的稀疏 rollout，$V_{0.5}$ 使用收缩估计器（shrinkage estimator）将经验均值与先验预测相融合以构建基线。我们证明了该组合基线的均方误差（MSE）可正交分解为观测方差与先验偏差。为防范严重的先验偏差，==$V_{0.5}$ 采用了在功能上等价于统计假设检验的正部截断（positive-part truncation）==，以动态评估价值模型的可靠性：若先验与 rollout 一致，则充分借助先验来抑制方差；若检测到严重冲突（表明出现幻觉），系统会迅速隔离先验并回退至经验均值，从而确保安全且有界的误差（James et al., 1961）。",
+        "• 序贯 OSLA 分配（Sequential OSLA Allocation）：仅依赖固定数量的稀疏 rollout，可能会因有限采样的纯随机性而误拒准确的先验。为此，$V_{0.5}$ 将基线估计拓展为一个动态预算分配问题。基于单步前瞻（One-Step-Look-Ahead, OSLA）序贯分析，该框架实时量化基线不确定性以推导出连续目标边界，从而使系统能够自动决定是提前停止采样以节省预算，还是强制追加 rollout 以消解冲突并修正先验幻觉。通过平衡统计精度与边际成本，==该方法实现了最优的按需调度==（Wald, 2004）。",
+        "我们的主要贡献总结如下：",
+        "• 我们提出了 $V_{0.5}$，将通用价值先验安全地整合到稀疏 RL rollout 中。通过将经验收缩估计器与序贯 OSLA 分配相结合，该框架在消除有限 rollout 高方差的同时，主动防范价值模型的幻觉。",
+        "• 我们为这两项机制提供了数学基础。==我们证明了基线均方误差（MSE）的正交分解能够线性抑制整体策略梯度方差，并确立了动态停止规则的渐近最优性==。",
+        "• 大量实验评估验证了本方法的实际效果。凭借鲁棒的按需预算调度，$V_{0.5}$ 显著优于标准 GRPO，在六个不同的数学推理基准上取得了超过 10% 的性能提升。"
+      ]
+    },
+    {
+      "heading": "2. 预备知识 / Preliminaries",
+      "pageHint": 3,
+      "paragraphs": [
+        "在详细介绍 $V_{0.5}$ 框架之前，本节先形式化定义基于可验证奖励的强化学习（Reinforcement Learning with Verifiable Rewards, RLVR）中的策略梯度目标。我们对比了两种主流的基线估计范式——耦合价值模型（coupled value models）与经验分组采样（empirical group sampling），以揭示它们各自的结构性局限。随后，我们形式化刻画了促使我们将==稀疏在线 rollout 与通用先验相融合==的统计偏差-方差困境（bias-variance dilemma）。"
+      ]
+    },
+    {
+      "heading": "2.1 策略梯度与基线 / Policy Gradients and the Baseline",
+      "pageHint": 3,
+      "paragraphs": [
+        "在大语言模型（LLM）后训练阶段，策略模型 $\\pi_\\theta$ 针对提示词 $x \\in \\mathcal{D}_{\\text{prompt}}$ 生成回复 $o$，并从验证器或奖励函数中获得标量奖励 $r$。为简化讨论，我们假设奖励为归一化二值奖励，即 $r \\in \\{-1, 1\\}$。为降低策略梯度的方差，需从奖励中减去一个基线 $\\mu$ 以计算优势值（$A = r - \\mu$），从而确保模型强化超出其平均能力水平的行为。理论上，针对 $x$ 的最优基线为其真实期望回报：$$\\mu_{\\text{true}} = \\mathbb{E}_{o \\sim \\pi_\\theta}[r \\mid x] \\quad (1)$$",
+        "由于在大语言模型庞大的生成空间上直接计算 $\\mu_{\\text{true}}$ 在计算上不可行，必须对基线进行近似估计。目前存在两种主要范式，但在复杂推理任务中均面临各自明显的局限：",
+        "• **参数化价值模型**（例如 PPO (Schulman et al., 2017)）：Actor-Critic 架构维护一个参数化价值函数 $V_\\phi$ 来估计期望回报。尽管该方法在降低方差方面行之有效，但它引发了一个==耦合困境（coupling dilemma）==：价值模型必须随演化中的策略 $\\pi_\\theta$ 进行增量式同步训练，以追踪不断变化的非平稳目标，从而带来高昂的计算与显存开销。",
+        "• **经验分组采样**（例如 GRPO (Shao et al., 2024)）：无价值模型方法去除了独立的价值模型。取而代之的是，对于给定提示词 $x$，策略生成一组共 $G$ 个独立的候选回复 $\\{o_1, o_2, \\dots, o_G\\}$，并通过它们的经验均值来近似基线：$$\\bar{v}_G = \\frac{1}{G} \\sum_{k=1}^{G} r_k \\quad (2)$$ 尽管 $\\bar{v}_G$ 是 $\\mu_{\\text{true}}$ 的无偏估计，但其观测方差与分组大小成反比（$\\sigma^2_{\\text{noise}} \\propto 1/G$）。要避免高方差或奖励坍缩（reward collapse，即组内奖励全为 $-1$ 或全为 $1$），就需要进行大量的蒙特卡洛采样。对于长时程（long-horizon）任务而言，依赖较大的 $G$ 代价高昂。因此，==在受限的稀疏 rollout 条件下，被放大的方差会导致基线估计剧烈波动，进而产生可能破坏训练稳定性的梯度==。"
+      ]
+    },
+    {
+      "heading": "2.2 通用价值模型：打破耦合困境 / Generalist Value Models: Breaking the Coupling Dilemma",
+      "pageHint": 3,
+      "paragraphs": [
+        "为规避传统评论家（critic）模型的同步训练开销，近期研究提出了通用价值模型（Generalist Value Models），例如 $V_0$。这类模型通过将范式从隐式参数拟合转向显式的上下文学习（In-Context Learning, ICL），重构了价值估计方式。通用模型不再将策略信息嵌入潜在权重中，而是通过由历史查询-表现对构成的上下文集合 $C_\\pi = \\{(x_i, r_i)\\}_{i=1}^N$，显式地刻画任意策略 $\\pi$ 的能力。给定目标提示词 $x$，通用模型可动态推断期望回报：$$V = V_0(x, C_\\pi) \\quad (3)$$ 这使得价值模型能够在==无需梯度更新的情况下读取任意策略的当前能力，并在生成任何在线 rollout 之前提供基线估计，从而有效实现价值估计与策略演化的解耦==。"
+      ]
+    },
+    {
+      "heading": "2.3 稀疏 rollout 中的偏差-方差权衡 / The Bias-Variance Tradeoff in Sparse Rollouts",
+      "pageHint": 3,
+      "paragraphs": [
+        "尽管通用先验能够提供即时指导并解决耦合困境，但直接将其作为基线会引入另一项显著局限。作为静态先验，$V$ 的观测方差为零；然而，受限于通用模型固有的泛化能力边界，它在分布外（out-of-distribution, OOD）提示词上容易出现预测误差。这会引入系统性先验偏差，量化表示为：$$\\Delta^2 = (V - \\mu_{\\text{true}})^2 \\quad (4)$$ 若不加以抑制，这些先验估计误差将系统性地污染优势计算。因此，稀疏 rollout 下的基线估计陷入了严格的统计权衡之中：",
+        "• **经验均值** $\\bar{v}_G = \\frac{1}{G}\\sum_{k=1}^{G} r_k$：无偏（$\\text{Bias} = 0$），但在稀疏 rollout 下受困于高方差。",
+        "• **先验预测** $V = V_0(x, C_\\pi)$：稳定（$\\text{Variance} = 0$），但容易产生系统性误差。",
+        "鉴于真实期望 $\\mu_{\\text{true}}$ 未知，单纯依赖经验均值或可能存在偏差的先验均非最优。这确立了 $V_{0.5}$ 框架的根本必要性：==它必须智能地融合这两个估计器，一方面利用先验抑制 rollout 方差，另一方面在统计冲突表明先验失准时动态分配额外的 rollout 预算==。"
+      ]
+    },
+    {
+      "heading": "2.4 统一的优势函数表达式 / Unified Advantage Formulations",
+      "pageHint": 4,
+      "paragraphs": [
+        "为清晰对比现有范式并引出我们提出的方案，下面给出针对特定 rollout $o_i$ 计算的优势值 $A_i = A(x, o_i)$ 的统一表达式（注 1）：",
+        "• **耦合价值模型（PPO）**：$A_i = r_i - V_\\phi(x)$。",
+        "• **经验采样（GRPO）**：$A_i = r_i - \\frac{1}{G}\\sum_{k=1}^{G} r_k$。",
+        "• **本文提出的 $V_{0.5}$**：$$A_i = r_i - \\underbrace{(w \\cdot \\bar{v}_k + (1 - w) \\cdot V_0(x, C_\\pi))}_{\\text{Fused Shrinkage Baseline }\\mu^*} \\quad (5)$$",
+        "$V_{0.5}$ 通过==经验均值与通用先验的凸组合（即融合收缩基线 $\\mu^*$）==来估计基线。在第 3 节中，我们将严谨阐述这一特定形式背后的数学动机，证明其如何最小化基线估计器的均方误差（MSE），并说明自适应权重 $w$ 如何在运行过程中实时动态计算。",
+        "注 1：尽管 GRPO 和 $V_{0.5}$ 还会进一步除以组内奖励的标准差进行归一化，但为清晰起见，此处省略该步骤。"
+      ]
+    },
+    {
+      "heading": "3. 方法 / Method",
+      "pageHint": 4,
+      "paragraphs": [
+        "$V_{0.5}$ 旨在通过统计推断与序贯决策机制，解决稀疏 rollout 场景下经验均值和先验预测作为基线时各自的局限性。本节首先概述 $V_{0.5}$ 的核心执行逻辑，随后深入探讨支撑该逻辑的数学动机与理论推导。"
+      ]
+    },
+    {
+      "heading": "3.1 V_{0.5} 的核心执行逻辑 / Core Execution Logic of V_{0.5}",
+      "pageHint": 4,
+      "paragraphs": [
+        "$V_{0.5}$ 的核心逻辑==将基线估计转化为统计检验与预算分配的动态过程==。对于给定的输入提示词，系统按照以下工作流程运行：",
+        "1. 在生成 rollout 之前，通用价值模型 $V_0$ 输出一个先验预测 $V$ 作为期望回报。",
+        "2. 策略模型生成一小组初始的 $k_{\\text{init}}$ 个 rollout，并计算经验均值 $\\bar{v}_k$。",
+        "3. **偏差检验与融合（Deviation testing & fusion）**：系统根据式 (6) 计算有保障的方差估计 $\\hat{\\sigma}^2_{\\text{noise}}$，并根据式 (7) 计算经验偏差 $\\hat{\\Delta}^2_k$。接着，利用式 (8) 计算自适应融合权重 $\\hat{w}_k$，并通过式 (9) 将经验均值与先验预测融合，得到当前的基线估计。",
+        "4. **动态预算分配（Dynamic budget allocation）**：基于当前的经验偏差 $\\hat{\\Delta}^2_k$，系统实时评估基线并决定后续动作：",
+        "• **停止（Stop）**：若融合基线满足式 (12) 中最优停止规则（optimal stopping rule）的判据，系统终止 rollout 过程并输出优势值。",
+        "• **继续采样（Rollout More）**：若检验揭示出显著偏差，系统强制策略模型生成额外的 rollout，并循环返回第 3 步重新计算融合基线。随着该过程不断迭代，系统可逐步将依赖重心转向经验均值。",
+        "接下来，我们将详细阐述驱动这一逻辑的数学动机与理论推导。"
+      ]
+    },
+    {
+      "heading": "3.2 动机：基线 MSE 对梯度方差的传播极限 / Motivation: Propagation Limits of Baseline MSE on Gradient Variance",
+      "pageHint": 4,
+      "paragraphs": [
+        "在详细展开融合算法之前，我们必须先明确理论优化目标：基线的均方误差（MSE）是如何放大策略梯度方差的？为此，我们建立==基线估计器 $b$ 的理论均方误差 $\\text{MSE}(b) = \\mathbb{E}[(b - \\mu_{\\text{true}})^2]$ 与策略梯度总体方差之间的解析关系==。",
+        "图 2：PPO、GRPO 与我们提出的 $V_{0.5}$ 框架示意图。PPO 需要同步训练价值模型，GRPO 依赖经验组均值，而 ==$V_{0.5}$ 通过动态权重 $w$ 将冻结的通用价值模型（$V_0$）提供的先验与稀疏经验采样轨迹（rollouts）相融合，从而计算出自适应基线==（详见定理 3.3、公式 (6) 与公式 (7)）。",
+        "**定理 3.1（Theorem 3.1）。** 对于使用基线 $b$ 的单步策略梯度估计器 $\\hat{g}(\\theta)$，其协方差矩阵的迹严格满足以下上界：\n$$\\mathrm{Tr}(\\mathrm{Var}(\\hat{g}(\\theta))) \\leqslant \\mathrm{Var}_{\\text{oracle}} + \\Phi_{\\text{score}} \\cdot \\mathrm{MSE}(b) + L \\cdot |\\mathrm{Bias}(b)|$$\n其中：\n- $\\mathrm{Var}_{\\text{oracle}}$：由完美基线（$b = \\mu_{\\text{true}}$）达到的理论最小方差。\n- $\\Phi_{\\text{score}}$：策略得分函数（score function）的期望平方范数（$\\mathbb{E}_\\pi[\\|\\nabla_\\theta \\log \\pi_\\theta(y|x)\\|^2]$）。\n- $L$：对基线偏差所引入的交叉扰动惩罚进行缩放的常数。",
+        "**分析与洞察（Analysis and Insights）：** 对于拥有数十亿参数的大语言模型（LLM）而言，梯度敏感度尺度 $\\Phi_{\\text{score}}$ 天然极为庞大。定理 3.1 直接揭示了在稀疏采样轨迹下，任何估计误差（$\\mathrm{MSE}(b)$）都会被 $\\Phi_{\\text{score}}$ 严重放大，从而导致梯度方差爆炸。这决定了 $V_{0.5}$ 的核心设计哲学：与其追求一个无偏但噪声极高的经验基线，不如安全地融合先验，==有意容忍一个微小的、数学上有界的偏差 $|\\mathrm{Bias}(b)|$，以换取 $\\mathrm{MSE}(b)$ 的大幅降低==。"
+      ]
+    },
+    {
+      "heading": "3.3 经验收缩融合 / Empirical Shrinkage Fusion",
+      "pageHint": 5,
+      "paragraphs": [
+        "为了在固定数量的 $k$ 个稀疏样本下最小化理论 MSE，我们构建了一个收缩估计器（Shrinkage Estimator），通过凸组合将经验均值 $\\bar{v}_k$ 与先验预测 $V$ 相融合：$\\mu^* = w \\bar{v}_k + (1 - w) V$。将其代入 MSE 中，我们建立如下定理。",
+        "**定理 3.2（Theorem 3.2）。** 由于先验 $V$ 在采样前是确定的，且 $\\bar{v}_k$ 是无偏估计器，该收缩估计器的 MSE 可分解为经验方差与先验偏差的加权和：\n$$\\mathrm{MSE}(w) = \\mathbb{E}[(\\mu^* - \\mu_{\\text{true}})^2] = w^2 \\sigma_{\\text{noise}}^2 + (1 - w)^2 \\Delta^2$$",
+        "完成误差分解后，我们可以精准确定使整体 MSE 最小化的最优权重，如定理 3.3 所示。",
+        "**定理 3.3（Theorem 3.3）。** 令 $\\mathrm{MSE}(w)$ 对 $w$ 的导数为零，即可得到==使估计误差最小化的唯一全局最优权重==：\n$$w^* = \\frac{\\Delta^2}{\\Delta^2 + \\sigma_{\\text{noise}}^2}$$"
+      ]
+    },
+    {
+      "heading": "3.3.1 经验权重估计 / Empirical Weight Estimation",
+      "pageHint": 6,
+      "paragraphs": [
+        "在实际应用中，理论先验偏差 $\\Delta^2$、真实方差 $\\sigma_{\\text{noise}}^2$ 以及由此决定的定理 3.3 中的最优权重 $w^*$ 均无法直接获取。我们必须利用实时观测值对它们进行近似，以构建经验估计器。我们用带尖帽的符号表示这些估计量（例如 $\\hat{\\sigma}_{\\text{noise}}^2$、$\\hat{\\Delta}_k^2$、$\\hat{w}_k$）。",
+        "1. 由于奖励（rewards）有界于 $\\{-1, 1\\}$，单条采样轨迹的方差至多为 $1$。因此，$k$ 条独立采样轨迹的经验均值 $\\bar{v}_k$ 的方差上界为 $1/k$，我们将其作为有保证的保守估计：\n$$\\hat{\\sigma}_{\\text{noise}}^2 = \\frac{1}{k} \\qquad (6)$$",
+        "2. 先验偏差的经验估计 $\\hat{\\Delta}_k^2$ 由观测到的平方距离 $(\\bar{v}_k - V)^2$ 导出：\n$$\\hat{\\Delta}_k^2 = \\max\\left(0, (\\bar{v}_k - V)^2 - \\frac{1}{k}\\right) \\qquad (7)$$",
+        "从统计学上看，该 $\\max$ 算子起到了==针对随机噪声的简化假设检验作用：除非观测距离显著突破最大噪声边界 $1/k$，否则它会严格将差异归因于随机采样波动==。关于确立该等价性的详细统计推导，请参见第 A.4 节。",
+        "最后，通过将这些经验估计直接代入定理 3.3 的最优公式中，我们导出实用的自适应权重 $\\hat{w}_k$：\n$$\\hat{w}_k = \\frac{\\hat{\\Delta}_k^2}{\\hat{\\Delta}_k^2 + \\hat{\\sigma}_{\\text{noise}}^2} \\qquad (8)$$",
+        "由此自然得到我们==最终的融合经验基线估计器==：\n$$\\hat{\\mu}^* = \\hat{w}_k \\bar{v}_k + (1 - \\hat{w}_k) V \\qquad (9)$$",
+        "令 $\\rho_i(\\theta) = \\frac{\\pi_\\theta(o_i | x)}{\\pi_{\\theta_{\\text{old}}}(o_i | x)}$ 表示重要性采样比率。利用优势函数 $A_i = \\frac{r_i - \\hat{\\mu}^*}{\\hat{\\sigma}^*}$（其中 $\\hat{\\sigma}^* = \\sqrt{1 - \\hat{\\mu}^{*2}}$），我们在组大小为 $k$ 时的代理优化目标表述为：\n$$J_{V_{0.5}}(\\theta) = \\mathbb{E}_{x \\sim \\mathcal{D}_{\\text{prompt}}, \\{o_i\\}_{i=1}^k \\sim \\pi_{\\theta_{\\text{old}}}} \\left[ \\frac{1}{k} \\sum_{i=1}^k \\min\\left(\\rho_i(\\theta) A_i, \\mathrm{clip}(\\rho_i(\\theta), 1 - \\epsilon, 1 + \\epsilon) A_i\\right) \\right] \\qquad (10)$$"
+      ]
+    },
+    {
+      "heading": "3.3.2 估计器的偏差界 / Bias Bounds of the Estimator",
+      "pageHint": 6,
+      "paragraphs": [
+        "与使用最优权重 $w^*$ 的 $\\mu^*$ 不同，我们的经验权重 $\\hat{w}_k$ 依赖于随机变量 $\\bar{v}_k$。这种统计相关性使得融合估计器 $\\hat{\\mu}^*$ 具有一定偏差。然而，定理 3.4 保证了由此引入的偏差被严格限制在安全的解析范围内。",
+        "**定理 3.4（Theorem 3.4）。** 经验基线估计器 $\\hat{\\mu}^*$ 具备以下安全性质：\n1. $|\\mathrm{Bias}(\\hat{\\mu}^*)| \\leqslant \\frac{1}{\\sqrt{k}}$。\n2. 若 $\\Delta \\neq 0$，则随着 $k$ 增大，引入的偏差以 $O(\\frac{1}{k})$ 的速率衰减。",
+        "回顾定理 3.1 可以发现，==通过允许至多 $O(1/\\sqrt{k})$ 的有界偏差，$V_{0.5}$ 估计器有效抵消了 MSE 灾难性的 $O(1/k)$ 放大效应==，从而即便在极端稀疏的条件下也能确保训练梯度稳定。"
+      ]
+    },
+    {
+      "heading": "3.4 序贯 OSLA 分配与最优停止 / Sequential OSLA Allocation and Optimal Stopping",
+      "pageHint": 7,
+      "paragraphs": [
+        "尽管静态融合能在固定算力下实现偏差与方差的最优权衡，但在极端稀疏条件下单纯依赖固定样本量仍可能带来较高的观测噪声，进而可能导致对准确先验的错误拒斥。为解决这一问题，$V_{0.5}$ 集成了一种==动态序贯单步前瞻（One-Step-Look-Ahead, OSLA）分配机制==。我们将采样 $k$ 步后的总风险定义为经验估计误差与计算成本的组合：\n$$R(k) = \\widehat{\\mathrm{MSE}}(k) + c \\cdot k \\quad \\text{其中} \\quad \\widehat{\\mathrm{MSE}}(k) = \\frac{\\hat{\\Delta}_k^2}{k\\hat{\\Delta}_k^2 + 1} \\qquad (11)$$",
+        "此处，$c$ 表示单条采样轨迹的计算成本系数。关键在于，$\\widehat{\\mathrm{MSE}}(k)$ 代表经验 MSE，是通过将未知的 $\\Delta^2$ 替换为实时经验估计 $\\hat{\\Delta}_k^2$ 计算得到的。是否分配额外预算的决策取决于该经验误差的预期降幅是否超过边际成本。",
+        "**引理 3.5（Lemma 3.5）。** 为推导出适合实际部署的安全、连续解析边界，我们对离散边际收益进行放缩以确立其下界包络：\n$$\\widehat{\\mathrm{MSE}}(k) - \\widehat{\\mathrm{MSE}}(k+1) > \\frac{\\hat{\\Delta}_k^4}{\\left((k+1)\\hat{\\Delta}_k^2 + 1\\right)^2}$$",
+        "通过将引理 3.5（原文写作 Theorem 3.5）给出的预期统计收益下界与边际成本设为相等，我们能够确保执行额外一次采样会带来正向收益，由此推导出动态预算分配的阈值。",
+        "**定理 3.6（Theorem 3.6）。** 给定计算成本 $c$ 与更新后的经验偏差 $\\hat{\\Delta}_k^2$，并假设最小初始样本量为 $k_{\\min}$，则最优停止步数 $K^*$ 定义如下：\n$$K^* = \\inf \\left\\{ k \\geqslant k_{\\min} : k \\geqslant \\frac{1}{\\sqrt{c}} - \\frac{1}{\\hat{\\Delta}_k^2} \\right\\} \\qquad (12)$$",
+        "在实际执行中，采样轨迹生成从一个较小的初始规模 $k_{\\text{init}}$ 开始，并实时评估最优停止条件，从而为每条提示（prompt）生成动态采样预算 $K_i^*$。通过将公式 (10) 中的组大小 $k$ 替换为 $K_i^*$，策略更新便完全由==针对每条提示的经验不确定性自适应定制的鲁棒稀疏采样轨迹==所驱动。"
+      ]
+    },
+    {
+      "heading": "4.1.1 通用价值模型（V_0）简介 / Introduction to the Generalist Value Model (V_0)",
+      "pageHint": 7,
+      "paragraphs": [
+        "通用价值模型（$V_0$）避免了传统 Actor-Critic 架构中典型的同步梯度更新。与隐式拟合策略不断演化的能力不同，$V_0$ ==以历史“查询-表现”对上下文 $C_\\pi = \\{(x_i, r_i)\\}$ 显式表征策略能力，从而将传统的价值估计 $V^\\pi(x)$ 重新表述为 $V(C_\\pi, x)$==。这一范式使得价值模型能够完全离线预训练，并在 RL 阶段提供零梯度的优势基线。$V_0$ 的网络架构由以下部分组成：\n- **语义感知骨干网络（Semantic-Perception Backbone）**：使用 LLM 嵌入模型将指令映射为语义向量。\n- **残差查询适配器（Residual Query Adapter）**：采用可学习查询与残差机制，将纠缠的语义特征投影到结构化、压缩的隐空间中。\n- **概率上下文头（Probabilistic In-Context Head）**：利用 TabPFN 对历史样本对 $C_\\pi$ 执行单次前向贝叶斯推断，输出目标查询的预测成功概率。",
+        "图 3：策略梯度范数的演化过程。$V_{0.5}$ 保持着比 GRPO 更低且更稳定的梯度范数。通过==以严格有界的偏差换取更低的基线 MSE==，它有效消除了稀疏 rollout 中固有的方差放大效应。",
+        "图 4：策略熵的演化过程。GRPO 的高方差梯度会导致熵快速衰减，而 $V_{0.5}$ 则利用==低噪声基线估计维持更高的熵==，从而确保推理任务中的稳健探索。"
+      ]
+    },
+    {
+      "heading": "4.1.2 $V_0$ 的增强训练 / Enhanced Training of $V_0$",
+      "pageHint": 8,
+      "paragraphs": [
+        "为了支持复杂的数学推理任务，我们训练了一个增强版 $V_0$ 模型。",
+        "**数据构建（Data Construction）。** 价值模型需要多样化的性能数据以捕捉广泛的能力范围。我们从不同架构规模的 LLM 中采样了 GRPO 训练轨迹。每条轨迹包含超过 200 个检查点（checkpoint），每个检查点约有 20k 次 rollout。在原始 $V_0$ 所用模型（Qwen3-4B-Instruct-2507、Qwen2.5-7B-Instruct 和 DeepSeek-R1-Distill-Qwen-1.5B）的基础上，我们将模型池扩展至涵盖完整的 Qwen3 系列（0.6B 到 30B 参数），包括 Base、Instruct 和 Thinking 变体。这一数据合成过程共生成了==约 424k 条高质量训练数据对==，充分反映了丰富的演化历史与性能差异。",
+        "**模型架构与超参数（Model Architecture and Hyperparameters）。** 我们保留了基础 $V_0$ 架构。主干网络采用冻结参数的 Qwen3-Embedding-0.6B（$d_{\\text{embed}} = 1024$）。适配器配置了 168 个静态查询（static queries）、6 的投影维度以及 3 层多头注意力（Multi-Head Attention, MHA）层。推理头采用 TabPFN-v2.5。在训练过程中，我们随机采样 256 个查询-性能数据对（query-performance pairs）以构成能力上下文 $C_\\pi$。该增强模型在 128 张 GPU 上预训练了约 40 小时。所有其他超参数（如学习率、损失比例）均与原始 $V_0$ 保持一致。"
+      ]
+    },
+    {
+      "heading": "4.1.3 $V_{0.5}$ 的算法流程与实现 / Algorithmic Workflow and Implementation of $V_{0.5}$",
+      "pageHint": 8,
+      "paragraphs": [
+        "$V_{0.5}$ 框架通过将==经验收缩融合（Empirical Shrinkage Fusion）与序贯 OSLA 分配（Sequential OSLA Allocation）紧密结合==，在稀疏 rollout 场景下实现了低方差与自适应计算调度。",
+        "• **步骤 1：构建上下文并获取先验 $V$（Construct Context and Acquire Prior $V$）。** 系统维护一个全局支持缓冲区（Support Buffer，容量为 512），用于存储近期的样本性能（$C_\\pi$）。系统随机采样 256 个数据对（支持批次大小，Support Batch Size），并按批次（查询批次大小，Query Batch Size）查询价值模型 API，以获取目标查询的预测成功概率 $p \\in [0, 1]$。",
+        "• **步骤 2：冷启动分配（Cold Start Allocation）。** 对批次中的所有提示词（prompts）执行一次初始基线 rollout。为确保在离散二元奖励空间 $\\{-1, 1\\}$ 中进行稳健的假设检验，我们将==初始组大小设为 $k_{\\text{init}} = 4$==。正如第 A.8 节所详述的，该规模可保证检验的容忍半径完全吸收离散采样所带来的观测间隙。",
+        "图 5：$V_{0.5}$ 在极端稀疏条件下（1、2、4 和 8 次 rollout）与标准 GRPO（16 次 rollout）的性能对比。为确保公平比较，提示词批次大小均经过调整，以保持每步计算开销恒定。",
+        "• **步骤 3：初始偏差评估与假设检验（Initial Bias Evaluation and Hypothesis Testing）。** 系统利用经验均值 $\\bar{v}_4$ 计算观测偏差平方 $(\\bar{v}_4 - V)^2$，并与理论噪声上界 $1/4$ 进行对比。若 $(\\bar{v}_4 - V)^2 \\leqslant 1/4$，则认为先验 $V$ 高度可靠（$\\hat{\\Delta}_k^2 = 0$），偏差归因于观测噪声，无需额外计算；反之，若 $\\hat{\\Delta}_k^2 > 0$，则表明可能存在==价值模型幻觉（value model hallucination）==，从而触发额外的预算分配。",
+        "• **步骤 4：序贯 OSLA 分配与对齐（Sequential OSLA Allocation and Alignment）。** 对于存在偏差的样本，系统会计算一个计算边界。给定边际步长成本 $c = 0.0039$，最大预算为 $1 / \\sqrt{c} \\approx 16$。动态目标计算量定义为 $k_{\\text{target}} = 1 / \\sqrt{c} - 1 / \\hat{\\Delta}_k^2$。若当前观测次数 $k < k_{\\text{target}}$，则额外分配 2 次 rollout。\n  – 为最大化分布式硬件利用率，==当批次中需要额外计算的样本比例低于 25% 时，动态生成将全局中止==。\n  – 为防止张量并行（Tensor Parallelism）过程中出现资源碎片化，单次调度的分配预算会自动填充至 32 的倍数。",
+        "• **步骤 5：最终经验收缩融合与优势计算（Final Empirical Shrinkage Fusion and Advantage Calculation）。** 一旦动态分配结束，系统会为每个提示词收集最终的 $k$ 次观测结果（$4 \\le k \\le 16$），并更新经验均值 $\\bar{v}_k$、有保证的方差估计 $\\hat{\\sigma}_{\\text{noise}}^2$ 以及经验偏差 $\\hat{\\Delta}_k^2$。随后，系统计算自适应收缩权重 $\\hat{w}_k$，推导出==低方差融合基线 $\\hat{\\mu}^*$==，并得出内在标准差 $\\hat{\\sigma}^* = \\sqrt{1 - (\\hat{\\mu}^*)^2}$。最终的标准化优势 $A_i = (r_i - \\hat{\\mu}^*) / \\hat{\\sigma}^*$ 将被传入代理目标函数以更新策略。"
+      ]
+    },
+    {
+      "heading": "4.1.4 训练超参数、基线配置与评估指标 / Training Hyperparameters, Baseline Configurations, and Evaluation Metrics",
+      "pageHint": 10,
+      "paragraphs": [
+        "**训练超参数（Training Hyperparameters）。** 我们在 4 个节点（共 32 张 GPU）上使用 sglang 引擎进行了所有 RL 训练。基础策略为 Qwen3-4B-Instruct-2507，在 DAPO-Math-17k 数据集（Yu et al., 2025）上进行微调。Actor 采用 AdamW 优化器，学习率为 $1 \\times 10^{-6}$，预热步数为 10，无 KL 散度惩罚，无学习率衰减，全局梯度裁剪阈值为 1.0。训练和评估阶段的最大响应长度均为 4096。为确保公平比较，我们在所有设置中均==保持每步总计算开销恒定==。具体而言，全局提示词批次大小与每个提示词的组大小的乘积保持不变。",
+        "**基线配置（Baseline Configurations）。** 所有基线模型均在相同的硬件和软件框架下运行：\n• **GRPO**：全局提示词批次大小为 512，固定组大小 $G = 16$，KL 惩罚系数为 0.001。\n• **DAPO**：采用相同的批次大小 512 与组大小 $G = 16$，并引入了 DAPO 特有的优势过滤（advantage filtering）与非对称裁剪（asymmetric clipping）。其 rollout 生成批次大小为 $512 \\times 3$。",
+        "**评估指标（Evaluation Metrics）。** 我们在六个数学推理基准上评估了性能：AIME 2024（of America, 2024）、AIME 2025（of America, 2025）、Olympiad Bench（He et al., 2024）、MATH500（Hendrycks et al., 2021）、Minerva Math（Lewkowycz et al., 2022）以及 AMC 2023（Math-AI, 2025）。我们报告采用固定采样数 16 下的数据集平均准确率（mean@16）。训练与评估均严格依赖基于规则的奖励（rule-based rewards）来验证正确性，省略了格式奖励。评估推理采用温度 1.0 和 Top-$p$ 0.7。\n• **图 1**：展示了启用完整 OSLA 动态预算分配（$k_{\\text{init}} = 4$）时 $V_{0.5}$ 的性能。\n• **图 5**：将未启用 OSLA 的 $V_{0.5}$（采用固定组大小 1、2、4 和 8）与标准 GRPO（$G = 16$）进行了对比。"
+      ]
+    },
+    {
+      "heading": "4.2 主要结果与理论验证 / Main Results and Theoretical Validation",
+      "pageHint": 10,
+      "paragraphs": [
+        "本节分析 $V_{0.5}$ 框架在 OSLA 动态预算分配设置（$k_{\\text{init}} = 4$）下的综合性能。此外，我们结合理论推导，深入剖析其在梯度稳定性与策略探索方面的核心优势。",
+        "**整体性能与收敛速度（Overall Performance and Convergence Speed）。** 如图 1 所示，我们在六个不同的数学推理基准上评估了配备完整 OSLA 动态预算分配的 $V_{0.5}$。结果证明了 $V_{0.5}$ 的显著优越性：与 GRPO 和 DAPO 相比，$V_{0.5}$ 不仅收敛速度更快，而且==最终准确率提升了 10% 以上==。通过引入通用价值模型作为先验，策略模型在稀疏 rollout 的早期阶段就能获得高质量的优势估计指导，从而大幅提升了样本效率与最终性能。",
+        "**梯度范数与方差缩减的数学机制（Mathematical Mechanism of Gradient Norm and Variance Reduction）。** 图 3 展示了训练过程中策略梯度范数的演化情况。可以清晰地观察到，与 GRPO 相比，$V_{0.5}$ 框架维持了更低且更稳定的梯度范数。这一现象可由定理 3.1（证明见第 A.2 节）加以解释。\n• 在 LLM 训练中，得分函数（score function）的期望平方范数 $\\Phi_{\\text{score}}$ 本身极其庞大。GRPO 仅依赖极端稀疏的经验采样，导致 $\\text{MSE}(b)$ 异常偏高。这一高误差会被庞大的 $\\Phi_{\\text{score}}$ 严重放大，不可避免地引发梯度方差爆炸与范数剧烈振荡。\n• $V_{0.5}$ 采用经验收缩融合来整合先验 $V$，战略性地以严格有界的微小偏差换取方差的降低。它有意容忍一个受数学约束的偏差（$|\\text{Bias}(\\hat{\\mu}^*)| \\le 1/\\sqrt{k}$），以换取==$\\text{MSE}(b)$ 的大幅降低==。这一设计消除了由 $\\Phi_{\\text{score}}$ 引发的灾难性放大效应，确保了极端稀疏与高噪声条件下梯度的数值稳定性。",
+        "**策略熵维持与探索能力（Policy Entropy Maintenance and Exploration Capability）。** 梯度方差的有效降低不仅稳定了训练过程，还直接增强了策略的探索行为。图 4 展示了策略",
+        "（……随）训练步数变化的策略熵情况。在稀疏采样（sparse rollout）场景下，GRPO 的策略熵会迅速衰减。这是因为高方差的错误梯度信号可能会迫使模型陷入局部最优。相反，得益于其低方差、低噪声的梯度估计，==$V_{0.5}$ 框架在整个训练周期内都能维持更高的熵水平==。这确保了模型能够在复杂的数学推理空间中稳健地开展探索。",
+        "**极端稀疏性下的性能与组规模的局限性。** 在图 5 中，我们测试了不启用 OSLA 动态分配时的稀疏组规模（$k \\in \\{1, 2, 4, 8\\}$）。值得注意的是，仅将先验 $V$ 与稀疏采样（$k \\in \\{4, 8\\}$）相融合，就足以超越标准 GRPO（$G = 16$），这有力地验证了我们的收缩估计器（shrinkage estimator）核心的方差缩减效果。然而，训练在极端稀疏条件（$k \\in \\{1, 2\\}$）下无法收敛，这与我们的基础组规模推导（第 A.8 小节）相一致。在二值奖励空间 $\\{-1, 1\\}$ 中，我们的假设检验使用理论最大噪声界（$1/\\sqrt{k}$）来吸收正常的观测波动。当 $k \\in \\{1, 2\\}$ 时，各个可能经验均值之间较大的离散量化间隔超过了这一容忍半径。因此，==正常的采样方差会频繁触发对先验 $V$ 的错误拒绝==；一旦丢弃这一具有稳定作用的先验、转而采用高噪声的经验均值，就会引发严重的梯度方差。"
+      ]
+    },
+    {
+      "heading": "5. 相关工作 / Related Work",
+      "pageHint": 11,
+      "paragraphs": [
+        "在面向 LLM 的强化学习中，优势基线（advantage baseline）的估计质量直接决定了策略梯度更新的方差与稳定性。为了消除传统 PPO（Schulman et al., 2017; Yue et al., 2025）中引入辅助价值模型所带来的巨大计算开销，GRPO（Shao et al., 2024）提出直接将组内样本的平均奖励作为经验基线。与此同时，ReMax（Li et al., 2024）用模型自身贪心解码获得的奖励替代价值网络，而 OPO（Hao et al., 2025）则基于梯度正交性假设，利用响应长度加权的平均奖励推导出最优基线近似。",
+        "然而，标准的经验均值对异常奖励较为敏感，在稀疏采样场景下往往会失效。为此，MC-GRPO（Kim, 2026）引入了中位数基线和中位数绝对偏差（Median Absolute Deviation, MAD），以抵抗引发优势符号翻转的异常值。QAE（Wu et al., 2026）设计了一种 $K$-分位数双态门控基线来过滤噪声并防止熵爆炸，而 BNPO（Xiao et al., 2025）则将期望奖励建模为 Beta 分布，通过矩估计动态计算最优归一化参数。进一步研究表明，仅依赖组内采样还会引入统计偏差。例如，HA-DW（Yang et al., 2026）指出组均值会低估高难度提示（difficult prompts）的优势，从而引入了基于卡尔曼滤波器的历史感知锚点。此外，针对长视野或结构化任务中信用分配模糊的问题，Turn-PPO（Li et al., 2026）主张将动作和状态对齐到物理轮次，以提供轮次级（turn-level）基线；GiGPO（Feng et al., 2025）设计了一种结合全局归一化与微锚点分组的双层相对优势基线；Tree-OPO（Huang et al., 2025）则将优势计算形式化为遵循蒙特卡洛树拓扑逻辑的约束二次规划问题。尽管这些方法在轻量化设计、鲁棒性和偏差控制方面取得了显著进展，但在极端稀疏采样环境下，若仅依赖经验数据，它们仍可能受限于高方差与估计偏差。==我们的 $V_{0.5}$ 通过引入通用价值模型（Generalist Value Model, $V_0$）作为显式先验，优雅地解决了这一困境==；它创新性地结合了实时统计检验与动态一步前瞻（One-Step-Look-Ahead, OSLA）顺序预算分配，从而自适应地将稀疏经验均值与先验预测相融合。"
+      ]
+    },
+    {
+      "heading": "6. 结论 / Conclusion",
+      "pageHint": 11,
+      "paragraphs": [
+        "在本文中，我们提出了 $V_{0.5}$ 框架，它代表了通用价值模型的下一代演进。通过将自适应基线估计与动态预算分配无缝结合，该框架以通用价值模型作为统计先验，稳健地优化了优势估计。我们证明了所提出的经验收缩融合（Empirical Shrinkage Fusion）能够有效最小化基线的均方误差（MSE）。在实时假设检验的保障下，$V_{0.5}$ 限制了先验幻觉的负面影响，==即使在组规模仅为 4 的极端稀疏条件下，也能确保策略梯度的稳定收敛==。此外，我们的顺序 OSLA 分配机制将基线估计重构为一个连续的动态调度问题，实现了采样预算的自动按需调整。在六个不同的数学推理基准上的广泛评估表明，$V_{0.5}$ 同时超越了 GRPO 和 DAPO，==实现了更快的收敛速度以及部分超过 10% 的性能提升==。展望未来，我们计划构建并预训练一个过程级通用价值模型（Process-level Generalist Value Model）；通过为推理轨迹提供更细粒度的引导信号，我们期待在提升日益复杂的长视野任务探索效率方面取得实质性突破。"
+      ]
+    },
+    {
+      "heading": "致谢 / Acknowledgments",
+      "pageHint": 12,
+      "paragraphs": [
+        "作者衷心感谢北京大学的 Ying Zeng 在理论分析方面提供的宝贵讨论。"
+      ]
+    },
+    {
+      "heading": "影响声明 / Impact Statement",
+      "pageHint": 12,
+      "paragraphs": [
+        "本文呈现的工作旨在推动机器学习领域的发展。我们的研究可能带来诸多潜在的社会影响，但在本文中我们认为并无需要特别强调之处。"
+      ]
+    }
+  ]
+}

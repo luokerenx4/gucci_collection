@@ -1,0 +1,511 @@
+{
+  "id": "2509.01322",
+  "titleZh": "LongCat-Flash 技术报告",
+  "takeaways": [
+    "560B MoE 引入==零计算专家==动态激活 18.6B–31.3B 参数（均值 27B），大幅提升算力效率。",
+    "==Shortcut-connected MoE== 扩大通信计算重叠，实现 H800 上超 100 TPS 高速低成本推理。",
+    "20T tokens 30 天内以 98.48% 可用率稳健训成，在 ==τ²-Bench== 与 ==VitaBench== 领跑非思考模型。"
+  ],
+  "bodyPages": 29,
+  "fullText": true,
+  "sections": [
+    {
+      "heading": "LongCat-Flash 技术报告 / LongCat-Flash Technical Report",
+      "pageHint": 1,
+      "paragraphs": [
+        "Meituan LongCat Team（longcat-team@meituan.com）"
+      ]
+    },
+    {
+      "heading": "摘要 / Abstract",
+      "pageHint": 1,
+      "paragraphs": [
+        "我们推出 LongCat-Flash，这是一款拥有 5600 亿参数的混合专家（Mixture-of-Experts, MoE）语言模型，旨在兼顾计算效率与先进的智能体（agentic）能力。围绕可扩展效率的需求，LongCat-Flash 采用了两项创新设计：(a) ==零计算专家（Zero-computation Experts）==，能够根据上下文需求实现动态计算预算分配，每个 token 激活 18.6B–31.3B 参数（平均 27B），从而优化资源利用；(b) ==快捷连接 MoE（Shortcut-connected MoE）==，扩大了计算与通信的重叠窗口，相较于同等规模的模型展现出显著的推理效率与吞吐量提升。我们构建了一套面向大模型的全面扩展框架，结合了超参数迁移、模型增长初始化、多维度稳定性保障套件以及确定性计算，以实现稳定且可复现的训练。尤为值得一提的是，得益于可扩展架构设计与底层基础设施的协同增效，我们在 ==30 天内完成了超过 20 万亿 token 的模型训练==，同时实现推理速度==超过 100 tokens/s（TPS）==，每百万输出 token 的成本仅为 0.70 美元。为培养 LongCat-Flash 的智能体能力，我们在优化的数据配比上开展了大规模预训练，随后在推理、代码和指令遵循方面进行了有针对性的中期训练与后训练，并进一步结合合成数据与工具使用任务进行增强。全面的评估表明，作为一款非思考型（non-thinking）基础模型，LongCat-Flash 在一众领先模型中展现出极具竞争力的性能，且在==智能体任务上具有突出优势==。LongCat-Flash 的模型检查点现已开源，以促进社区研究。",
+        "LongCat Chat：https://longcat.ai\\nHugging Face：https://huggingface.co/meituan-longcat\\nGitHub：https://github.com/meituan-longcat",
+        "图 1：LongCat-Flash 的基准测试性能。"
+      ]
+    },
+    {
+      "heading": "目录 / Contents",
+      "pageHint": 2,
+      "paragraphs": [
+        "1 引言 / Introduction —— 4\\n2 模型架构 / Architecture —— 5\\n2.1 零计算专家 / Zero-Computation Experts —— 5\\n2.1.1 计算预算控制 / Computational Budget Control —— 6\\n2.1.2 负载均衡控制 / Load Balance Control —— 7\\n2.2 快捷连接 MoE / Shortcut-Connected MoE —— 7\\n2.3 面向可扩展性的方差对齐设计 / Variance Alignment Design for Scalability —— 8\\n2.3.1 MLA 的尺度修正 / Scale-Correction for MLA —— 8\\n2.3.2 专家初始化的方差补偿 / Variance Compensation for Experts Initialization —— 9\\n2.4 模型信息 / Model Information —— 10",
+        "3 预训练 / Pre-Training —— 10\\n3.1 训练策略 / Training Strategy —— 10\\n3.1.1 超参数迁移 / Hyperparameter Transfer —— 10\\n3.1.2 模型增长初始化 / Model Growth Initialization —— 11\\n3.1.3 训练稳定性 / Training Stability —— 11\\n3.2 通用预训练 / General Pre-Training —— 13\\n3.3 推理与代码能力增强 / Reasoning and Coding Enhancement —— 13\\n3.4 长上下文扩展 / Long Context Extension —— 14\\n3.5 数据去污染 / Decontamination —— 14\\n3.6 评估 / Evaluation —— 14\\n3.6.1 评估基准与配置 / Evaluation Benchmarks and Configurations —— 14\\n3.6.2 评估结果 / Evaluation Results —— 15",
+        "4 后训练 / Post-Training —— 15\\n4.1 推理与代码 / Reasoning and Coding —— 16\\n4.2 智能体工具使用 / Agentic Tool Use —— 16\\n4.3 通用能力 / General Capability —— 17\\n4.4 评估 / Evaluation —— 18\\n4.4.1 评估基准与配置 / Evaluation Benchmarks and Configurations —— 18\\n4.4.2 评估结果 / Evaluation Results —— 19",
+        "5 训练基础设施 / Training Infrastructures —— 20\\n5.1 数值精度控制与故障检测 / Numerical Precision Control and Fault Detection —— 21\\n5.2 面向确定性与性能的算子优化 / Kernel Optimization for Determinism and Performance —— 21\\n5.3 大规模训练的分布式策略 / Distributed Strategy for Large-scale Training —— 22\\n5.4 可靠性与可观测性 / Reliability and Observability —— 23",
+        "6 推理与部署 / Inference and Deployment —— 23\\n6.1 针对模型特性的推理优化 / Model-Specific Inference Optimization —— 23\\n6.1.1 计算与通信编排 / Computation and Communication Orchestration —— 24\\n6.1.2 投机解码 / Speculative Decoding —— 24\\n6.1.3 KV Cache 缩减 / Reducing KV Cache —— 24\\n6.2 系统级推理技术 / System-Wide Inference Techniques —— 25\\n6.2.1 最小化调度开销 / Minimize Schedule Overhead —— 25\\n6.2.2 自定义算子 / Custom Kernel —— 25\\n6.2.3 量化 / Quantization —— 26\\n6.3 部署与性能 / Deployment and Performance —— 26\\n6.3.1 实测性能 / Measured Performance —— 26\\n6.3.2 理论性能 / Theoretical Performance —— 27",
+        "7 结论 / Conclusion —— 28\\n8 贡献人员 / Contributions —— 29\\nA 附录 / Appendix —— 35\\nA.1 动态路由的统计分析与案例研究 / Statistics and Case Studies of Dynamic Routing —— 35"
+      ]
+    },
+    {
+      "heading": "1 引言 / Introduction",
+      "pageHint": 4,
+      "paragraphs": [
+        "诸如 DeepSeek-V3 [DeepSeek-AI et al., 2025]、Qwen 3 [Yang et al., 2025] 和 Kimi-K2 [Team et al., 2025] 等大语言模型（LLMs）的快速发展，充分证明了扩展模型规模与计算资源的有效性。尽管近期部分进展引发了人们对规模化增速可能放缓的担忧，但我们认为，算法设计、底层系统优化与数据策略在进一步推动可扩展智能边界方面发挥着同样关键的作用。这不仅需要模型架构与训练策略上的创新以提升规模扩展的性价比，还需要系统化的数据策略来增强模型解决现实世界任务的能力。",
+        "在本研究中，我们推出了 LongCat-Flash——一款高效且强大的混合专家（Mixture-of-Experts, MoE）语言模型，旨在沿着==计算效率（computational efficiency）与智能体能力（agentic capability）==两个协同方向推进语言模型的前沿。LongCat-Flash 在数万张加速卡上完成训练，将架构创新与精密的多阶段训练方法相结合，以打造兼具可扩展性与高智能的模型。我们的贡献涵盖效率与智能体智能两大方面：",
+        "• 可扩展的高效计算架构设计（Scalable Architectural Design for Computational Efficiency）：LongCat-Flash 基于两大核心原则进行设计与优化：高效计算利用，以及高效训练与推理。具体而言：（1）鉴于并非所有 token 都具有同等重要性，我们在 MoE 模块中==引入零计算专家（zero-computation experts）机制，根据上下文需求动态分配计算预算，在 5600 亿（560B）总参数中激活 186 亿至 313 亿参数==。为确保计算负载保持一致，我们采用由 PID 控制器调节的专家偏置（expert bias），使每个 token 平均激活约 270 亿参数。（2）随着 MoE 模型扩展过程中通信开销逐渐成为瓶颈，我们引入了快捷连接 MoE（Shortcut-connected MoE, ScMoE）[Cai et al., 2024] 设计，以扩大计算与通信的重叠窗口。结合定制化的基础设施优化，该设计支持在数万张加速卡以上的超大规模下进行训练，并实现高吞吐、低延迟的推理。",
+        "• 高效的模型规模扩展策略（Effective Model Scaling Strategy）：如何有效且高效地扩展模型规模依然是策略设计中的关键挑战。为此，我们开发了一套全面的稳定性与规模扩展框架，以稳健地训练大规模模型：（1）我们成功将超参数迁移（hyperparameter transfer）策略应用于如此庞大规模的模型，利用具有理论保证的较小代理模型结果预测最优超参数配置。（2）我们采用基于精细化半规模检查点的模型生长（model-growth）机制初始化模型，取得了优于传统初始化方法的性能表现。（3）多管齐下的稳定性保障套件整合了原则性的路由器梯度均衡（router-gradient balancing）、用于抑制极大激活值（massive activations）的隐藏层 z-loss（hidden z-loss），以及精细调优的优化器配置。（4）为提升大规模集群训练的可靠性，我们==引入确定性计算（deterministic computation），既保证了实验的精确可复现性，又能够在训练过程中检测静默数据损坏（SDC, Silent Data Corruption）==。这些干预措施确保 LongCat-Flash 的训练保持稳定，未出现不可恢复的损失尖峰（loss spikes）。",
+        "• 面向智能体能力的多阶段训练流水线（Multi-Stage Training Pipeline for Agentic Capability）：通过精心设计的训练流水线，LongCat-Flash 被赋予了先进的智能体行为能力。初期工作聚焦于构建更适合智能体后训练（agentic post-training）的基座模型，我们为此设计了两阶段预训练数据融合策略，以集中推理密集型领域数据。在中期训练（mid-training）阶段，我们在增强推理与代码能力的同时将上下文长度扩展至 128k，以满足智能体后训练的需求。在此先进基座模型的基础上，我们开展多阶段后训练。针对智能体任务中高质量、高难度训练问题稀缺的现状，我们设计了一套==多智能体合成框架（multi-agent synthesis framework），从信息处理、工具集复杂度与用户交互三个维度定义任务难度==，并采用专门的控制器生成需要迭代推理与环境交互的复杂任务。",
+        "总体而言，得益于可扩展架构设计、训练策略与基础设施工作之间的协同配合，LongCat-Flash 同时实现了高训练吞吐量与低推理延迟。尤为值得一提的是，我们==在 30 天内完成了 560B 模型在 20T tokens 上的预训练，并在无需人工干预解决故障的情况下实现了 98.48% 的时间可用率==。在推理阶段，大规模部署效率在 H800 上超过 100 tokens/s（TPS），每百万输出 token 的成本为 $0.7，与同等规模的模型相比展现出卓越性能。",
+        "我们在多样化的基准测试上对 LongCat-Flash 的基座版本与指令微调版本进行了评估，结果概览如图 1 所示。作为一款非思考（non-thinking）模型，LongCat-Flash 在使用更少参数并提供更快推理速度的同时，取得了与 DeepSeek-V3.1 [DeepSeek-AI et al., 2025] 和 Kimi-K2 [Team et al., 2025] 等最先进非思考模型相当的性能。具体而言，==LongCat-Flash 在 ArenaHard-V2 上取得 86.5 分、在 TerminalBench 上取得 39.5 分、在 τ²-Bench 上取得 67.7 分==，展现了在通用领域、代码编写和智能体工具使用方面的强劲能力。为缓解现有开源基准测试可能存在的污染问题并提高评估可信度，我们精心构建了两个新基准测试：Meeseeks [Wang et al., 2025a] 和 VitaBench。Meeseeks 通过迭代反馈框架模拟真实的人机交互，以评估多轮指令遵循能力，LongCat-Flash 在该基准上取得了与前沿大语言模型比肩的分数；VitaBench 则依托真实业务场景评估模型解决复杂现实任务的能力，LongCat-Flash 在该基准上表现优于其他大语言模型。",
+        "在本报告的其余部分，我们将首先详细介绍 LongCat-Flash 的架构与技术创新；随后阐述预训练与后训练流程，包括我们的训练策略、数据构建方法以及评估结果；最后，我们将探讨 LongCat-Flash 训练过程中的挑战与解决方案，以及充分利用其独特架构的优化推理与部署方法。"
+      ]
+    },
+    {
+      "heading": "2 模型架构 / Architecture",
+      "pageHint": 5,
+      "paragraphs": [
+        "图 2：LongCat-Flash 所采用的架构。每一层均采用带有零计算专家的快捷连接混合专家（ScMoE）。ScMoE 显著扩大了计算与通信窗口，以提升训练与推理效率。零计算专家则支持基于上下文重要性的动态计算，提高了计算资源的利用效率。",
+        "LongCat-Flash 采用了一种包含两项关键创新的新型 MoE 架构（图 2）：（1）MoE 模块引入了零计算专家（zero-computation experts）[Jin et al., 2024] 以实现动态计算，允许 token 根据其上下文重要性消耗可变的计算资源；此外，平均计算负载通过自适应专家偏置（adaptive expert bias）进行调控。（2）==每一层集成了两个多头潜在注意力（Multi-head Latent Attention, MLA）模块 [Liu et al., 2024a] 和多个异构前馈网络（FFN）模块，并采用从首个 MLA 输出直连至 MoE 模块的快捷连接（shortcut connection）[Cai et al., 2024]==。为进一步提升性能，我们通过方差对齐（variance alignment）对 MLA 和细粒度 FFN 专家进行了改进。下文各小节将详细介绍这些组件。"
+      ]
+    },
+    {
+      "heading": "2.1 零计算专家 / Zero-Computation Experts",
+      "pageHint": 5,
+      "paragraphs": [
+        "下一词元预测（next-token prediction）具有内在的计算异构性（computational heterogeneity）。较难的 token 可能需要更多资源才能实现准确预测，而简单的 token 则几乎不需要计算量。这一现象在投机解码（speculative decoding）中也得到了经验性印证：对于大多数简单 token，小型草稿模型即可可靠地预测出大模型的输出 [Leviathan et al., 2023]。",
+        "受此启发，LongCat-Flash 提出了一种动态计算资源分配机制，通过零计算专家（zero-computation experts）[Jin et al., 2024, Zeng et al., 2024] 为每个 token 激活可变数量的 FFN 专家，从而根据上下文重要性实现更合理的计算分配。具体而言，LongCat-Flash ==在 N 个标准 FFN 专家之外，额外扩展了 Z 个零计算专家==来扩充其专家池。零计算……",
+        "图 3：(a) 在相同计算预算下，对比带与不带零计算专家（zero-computation experts）模型的验证损失曲线。基线模型（top-$k$=8，蓝色）每个 token 固定激活 6B 参数，而零专家变体（top-$k$=12，橙色）==动态激活 4.2B–7.0B 参数，同时将激活的 FFN 专家数期望维持在 8 个（波动小于 1%）==。损失的持续降低证明了零计算专家的有效性。(b) LongCat-Flash 训练期间激活 FFN 专家的平均数量。其均值紧密保持在 8 附近，对应 27B 的期望激活参数量。(c) 激活 FFN 专家数的标准差增长至 3，表明不同 token 之间的激活参数量存在显著差异。",
+        "（零计算）专家仅直接将输入 $x_t$ 作为其输出返回，从而不引入额外的计算开销。设 $x_t$ 为第 $t$ 个 token 的 MoE 输入，LongCat-Flash 中的 MoE 模块可形式化表述如下：\n\n$$\\mathrm{MoE}(x_t) = \\sum_{i=1}^{N+Z} g_i E_i(x_t),$$\n\n$$g_i = \\begin{cases} R(x_t)_i, & \\text{if } R(x_t)_i \\in \\mathrm{TopK}\\big(R(x_t)_i + b_i \\mid 1 \\le i \\le N+Z,\\, K\\big), \\\\ 0, & \\text{otherwise}, \\end{cases}$$\n\n$$E_i(x_t) = \\begin{cases} \\mathrm{FFN}_i(x_t), & \\text{if } 1 \\le i \\le N, \\\\ x_t, & \\text{if } N < i \\le N+Z, \\end{cases} \\quad (1)$$\n\n其中 $R$ 表示 softmax 路由器，$b_i$ 是第 $i$ 个专家对应的专家偏置（expert bias），$K$ 表示每个 token 选择的专家数量。",
+        "路由器为每个 token 分配 $K$ 个专家，其中实际激活的 FFN 专家数量会根据上下文重要性随 token 变化。通过这种自适应分配机制，模型学会==为上下文重要性更高的 token 动态分配更多计算资源==，从而在相同的计算容量下取得更优异的性能，如图 3a 所示。"
+      ]
+    },
+    {
+      "heading": "2.1.1 计算预算控制 / Computational Budget Control",
+      "pageHint": 6,
+      "paragraphs": [
+        "为了激励模型学习依赖上下文的计算分配，对零计算专家的平均选择比例进行细粒度控制至关重要。若没有显式约束，模型往往会未充分利用零计算专家，导致资源利用效率低下。",
+        "我们通过改进无辅助损失（aux-loss-free）策略 [Wang et al., 2024a] 中的专家偏置机制来实现这一目标：引入一个特定于专家的偏置项，==根据近期的专家利用率动态调整路由分数，同时保持与语言模型（LM）训练目标解耦==。对于第 $i$ 个专家对应的专家偏置 $b_i$，每一步按如下增量进行更新：\n\n$$\\Delta b_i = \\begin{cases} \\mu \\left( \\frac{K_e}{K} \\cdot \\frac{1}{N} - \\frac{T_i}{K T_{\\text{all}}} \\right), & \\text{if } 1 \\le i \\le N, \\\\ 0, & \\text{if } N < i \\le N+Z, \\end{cases} \\quad (2)$$\n\n其中 $\\mu$ 表示偏置自适应速率，$T_{\\text{all}}$ 表示全局批次（global batch）中的 token 总数，$T_i$ 表示被路由至第 $i$ 个专家的 token 数，$K_e$ 表示激活 FFN 专家的期望数量（小于 $K$）。",
+        "该更新规则采用了控制理论中的 PID 控制器（比例-积分-微分控制器）[Bennett, 1993]，确保分配给第 $i$ 个专家的 token 比例收敛至其目标值。与固定偏置增量 [Wang et al., 2024a] 相比，==这一机制在专家数量扩展时提高了 softmax 路由器概率分布的鲁棒性==。值得注意的是，我们将零计算专家排除在偏置更新之外，因为它们的恒等映射（identity）特性仅需一个全局约束，而当所有 FFN 专家都达到各自期望的 token 比例时，该约束便会自动满足。从经验来看，较大的批次大小以及对 $\\mu$ 采用衰减调度（decay schedule）有助于提升预算控制的稳定性，而较小的批次大小则可能需要降低更新频率。",
+        "在预训练过程中，我们跟踪了激活专家数的均值与标准差（见图 3b 与图 3c）。结果表明，经过约 20B token 的调整后，==所有层中的平均专家数均收敛至期望值，波动小于 1%==；然而标准差仍维持在较高水平，表明模型在不同 token 间分配的计算资源存在显著差异。",
+        "关于动态路由的详细统计数据与案例研究，请参阅附录 A.1。"
+      ]
+    },
+    {
+      "heading": "2.1.2 负载均衡控制 / Load Balance Control",
+      "pageHint": 7,
+      "paragraphs": [
+        "高效的 MoE 训练需要 FFN 专家之间具备稳健的负载均衡。尽管公式 (2) 在语料库级别强制实现了均衡，我们仍引入了设备级负载均衡损失（device-level load balance loss）[DeepSeek-AI et al., 2025]，以进一步防止各 EP 组之间出现极端的序列级不均衡。我们为此进行了必要调整以适配零计算专家。具体而言，假设全部 $N$ 个 FFN 专家被划分为 $D$ 个组，每组包含 $G = N/D$ 个专家，则该损失可表示为：\n\n$$L_{\\text{LB}} = \\alpha \\sum_{j=1}^{D+1} f_j P_j, \\quad (3)$$\n\n$$P_j = \\frac{1}{T} \\sum_{i \\in \\text{Group}_j} \\sum_{t=1}^{T} R(x_t)_i, \\quad (4)$$\n\n$$f_j = \\begin{cases} \\frac{D}{K_e T} \\sum_{t=1}^{T} \\mathbb{I}(\\text{token } t \\text{ selects } \\text{Group}_j), & \\text{if } 1 \\le j \\le D, \\\\ \\frac{1}{(K - K_e) T} \\sum_{t=1}^{T} \\mathbb{I}(\\text{token } t \\text{ selects zero-computation experts}), & \\text{if } j = D + 1, \\end{cases} \\quad (5)$$\n\n其中 $\\alpha$ 为平衡因子，$T$ 为微批次（micro batch）中的 token 数量，$\\mathbb{I}$ 表示示性函数。在该损失中，==我们将所有零计算专家归入一个额外分组，并对各分组内的频次取平均==。通过调节 $f_j$ 的系数，我们可以确保当损失收敛时，FFN 专家与零计算专家的比例趋近于 $\\frac{K_e}{K - K_e}$。"
+      ]
+    },
+    {
+      "heading": "2.2 捷径连接 MoE / Shortcut-Connected MoE",
+      "pageHint": 7,
+      "paragraphs": [
+        "图 4：四种不同模型配置下，基线模型（不含 ScMoE）与 ScMoE 增强型对应模型的训练损失曲线对比。在所有实验中——(a) 采用 MLA 的 2.4B-16B 模型、(b) 采用 MHA 的 3B-20B 模型以及 (c) 采用 GQA 的 15B-193B 模型——两条损失曲线几乎完全不可区分。这提供了有力证据，表明 ==ScMoE 优化对模型质量是中性的（quality-neutral），且其收益与模型规模及所用的具体注意力架构均相互正交==。",
+        "我们的初始架构采用了 MoE 块与稠密（dense）FFN 块交替排列的拓扑结构。这一设计已通过大量实证研究得到充分验证，展现出与领先的共享专家（shared-expert）",
+        "……模型 [Rajbhandari et al., 2022, Liu et al., 2024a]。然而，大规模 MoE 模型的效率在很大程度上受到通信开销的制约。在传统执行范式下，专家并行（expert parallelism）会施加串行工作流：集合通信操作必须先将词元（token）路由至各自指定的专家，之后才能开始计算。==这种通信延迟成为了性能瓶颈==，导致设备利用率不足并限制了整体系统吞吐量。",
+        "尽管共享专家（shared-expert）架构试图通过将通信与单个专家的计算重叠来缓解这一问题，但其效率受限于这单个专家较小的计算窗口。我们通过采用 ==快捷连接混合专家（Shortcut-connected MoE, ScMoE）架构== [Cai et al., 2024] 克服了这一局限。ScMoE 引入了一种跨层快捷连接来重排执行流水线。这一关键创新使前一个模块中的稠密 FFN 能够与当前 MoE 层的分发/合并（dispatch/combine）通信并行执行，从而创造出比共享专家设计更为可观的重叠窗口。此外，该架构设计选择还得到了以下关键发现的验证。",
+        "首先，ScMoE 结构不会损害模型质量。如图 4 所示，我们所采用架构的训练损失曲线与不含 ScMoE 的基线模型几乎完全一致，证实了这种重排执行并未削弱模型性能。这一结果在多种配置下均保持一致，包括采用 MLA 的 2.4B-16B MoE 模型、采用 MHA 的 3B-20B 模型 [Vaswani et al., 2017]，以及采用 GQA 的 15B-193B 模型 [Ainslie et al., 2023]。更重要的是，这些发现表明 ==ScMoE 的稳定性及其收益与注意力机制的选择相互正交==。",
+        "其次，ScMoE 架构在训练和推理两方面均带来了显著的系统级效率提升。",
+        "面向大规模训练：扩展后的重叠窗口使前一个模块的计算能够与其在 MoE 层中的分发和合并通信阶段完全并行，这是通过沿词元维度将操作划分为细粒度块（chunks）来实现的。",
+        "面向高效推理：ScMoE 支持单批次重叠（Single Batch Overlap）流水线，与 DeepSeek-V3 等领先模型相比，==将理论每输出词元耗时（Time-Per-Output-Token, TPOT）降低了近 50%==。此外，它还允许不同通信模式的并发执行：稠密 FFN 上的节点内张量并行通信（通过 NVLink）可以与节点间专家并行通信（通过 RDMA）完全重叠，从而最大化总体网络利用率。",
+        "综上所述，ScMoE 在不牺牲模型质量的前提下带来了显著的性能提升。这些效率增益并非通过权衡取舍获得，而是==经过严格验证且不损害模型质量的架构创新==所带来的直接成果。"
+      ]
+    },
+    {
+      "heading": "2.3 面向可扩展性的方差对齐设计 / Variance Alignment Design for Scalability",
+      "pageHint": 8,
+      "paragraphs": [
+        "在小规模下表现出色的架构设计在模型规模扩大时可能会变得不再最优，反之亦然，这使得初期的设计选择变得不可靠。通过大量实验和理论分析，我们发现==特定模块中的方差失配是导致这一差异的关键因素==，它会导致规模扩展过程中的训练不稳定和性能下降。为应对这一挑战，我们针对 MLA 和 MoE 模块均提出了方差对齐技术。"
+      ]
+    },
+    {
+      "heading": "2.3.1 MLA 的尺度修正 / Scale-Correction for MLA",
+      "pageHint": 8,
+      "paragraphs": [
+        "LongCat-Flash 采用了改进的多头潜在注意力（Multi-head Latent Attention, MLA）机制 [Liu et al., 2024a]，==其中引入了尺度修正因子 $\\alpha_q$ 和 $\\alpha_{kv}$==，以解决非对称低秩分解中固有的方差不平衡问题。集成这些修正因子后的完整数学公式如下所示：\n$$\n\\begin{aligned}\nc_t^Q &= \\alpha_q W^{DQ} h_t \\in \\mathbb{R}^{d_q}, \\quad c_t^{KV} = \\alpha_{kv} W^{DKV} h_t \\in \\mathbb{R}^{d_{kv}}, \\\\\nq_{t, 1:n_h}^C &= W^{UQ} c_t^Q, \\quad k_{t, 1:n_h}^C = W^{UK} c_t^{KV}, \\quad v_{t, 1:n_h} = W^{UV} c_t^{KV}, \\\\\nq_{t, 1:n_h}^R &= \\text{RoPE}(W^{QR} c_t^Q), \\quad k_t^R = \\text{RoPE}(W^{KR} h_t), \\\\\nq_{t,i} &= [q_{t,i}^C; q_{t,i}^R], \\quad k_{t,i} = [k_{t,i}^C; k_t^R], \\\\\no_{t,i} &= \\text{Attention}(q_{t,i}, k_{1:t,i}, v_{1:t,i}), \\quad u_t = W^O [o_{t,1}; o_{t,2}; \\dots; o_{t,n_h}],\n\\end{aligned}\n\\quad (6)\n$$\n其中 $h_t \\in \\mathbb{R}^{d_{\\text{model}}}$ 为第 $t$ 个词元的注意力输入，$n_h$ 为注意力头数。",
+        "图 5：(a) 在激活参数量为 1B 的 MoE 模型中，为 MLA 引入尺度修正因子后展现出更优的收敛性（更低的损失）。(b) 模型增长（model growth）实验中激活参数量为 6B 的 MoE 模型的验证损失曲线。",
+        "$\\alpha_q$ 和 $\\alpha_{kv}$ 的引入解决了查询/键（query/key）向量分量之间一个根本性的方差不匹配问题。在初始化时，它们的方差与其源维度成正比：$\\sigma^2(q_t^C), \\sigma^2(q_t^R) \\propto d_q$ 且 $\\sigma^2(k_t^C) \\propto d_{kv}$。相比之下，旋转位置编码键分量 $k_t^R$ 的方差与全模型维度成正比：$\\sigma^2(k_t^R) \\propto d_{\\text{model}}$。==这种维度差异会在 $d_q$、$d_{kv}$ 和 $d_{\\text{model}}$ 变化时导致初始化阶段的注意力分数不稳定==，从而在模型规模扩展期间造成性能下降和不可预测的表现。",
+        "我们的解决方案是对低秩路径分量进行重新缩放，以==将其最终方差对齐到全模型维度这一参考尺度==。这通过将缩放因子定义为如下形式来实现：\n$$\n\\alpha_q = \\sqrt{\\frac{d_{\\text{model}}}{d_q}} \\quad \\text{且} \\quad \\alpha_{kv} = \\sqrt{\\frac{d_{\\text{model}}}{d_{kv}}} 。\n\\quad (7)\n$$\n这种尺度不变的修正消除了方差失配，确保各分量在注意力计算中具有良好的数值条件（well-conditioned）。我们的实验表明，该方法提升了模型性能，如图 5a 所示。"
+      ]
+    },
+    {
+      "heading": "2.3.2 专家初始化的方差补偿 / Variance Compensation for Experts Initialization",
+      "pageHint": 9,
+      "paragraphs": [
+        "LongCat-Flash 采用了来自 DeepSeek-MoE [Liu et al., 2024a] 的细粒度专家策略，该策略将每个专家切分为 $m$ 个更细粒度的专家，以增强组合灵活性与知识专业化程度。然而，我们观察到该设计的性能对其他架构选择（例如专家总数、top-$k$、$m$）较为敏感。为此，我们==提出了方差补偿机制，对专家聚合输出施加缩放因子 $\\gamma$==，以抵消专家切分导致的初始化方差缩减，其公式为：\n$$\n\\text{MoE}(x_t) = \\gamma \\left( \\sum_{i=1}^{mN} g_i \\cdot E_i(x_t) \\right), \\quad (8)\n$$\n其中 $g_i$ 为路由器在 $mN$ 个细粒度专家上的输出，$N$ 表示切分前的专家总数。",
+        "式 (8) 中的缩放因子 $\\gamma$ 是通过量化方差缩减的两个主要来源推导得出的：",
+        "1. 门控稀释（Gating Dilution）：将原本的 $N$ 个专家各自拆分为 $m$ 个细粒度专家，使专家总数扩展至 $mN$。这种扩展迫使 softmax 门控将其概率质量分散到更大的专家池中，从而成比例地减小了单个门控值 $g_i$ 的幅度。因此，输出方差大约缩减为原来的 $1/m$。",
+        "2. 维度缩减（Dimensional Reduction）：每个细粒度专家的中间隐藏层维度（$d_{\\text{expert\\_inter}}$）也缩减为原来的 $1/m$。在参数均匀初始化的假设下，单个专家的输出方差同样减小为原来的 $1/m$。",
+        "为了在初始化时保持 MoE 层的输出方差不变（与切分前的基线相匹配），$\\gamma$ 必须同时补偿上述两种效应。因此，==综合方差补偿因子为 $\\gamma = \\sqrt{m \\cdot m} = m$==。"
+      ]
+    },
+    {
+      "heading": "2.4 模型信息 / Model Information",
+      "pageHint": 10,
+      "paragraphs": [
+        "**分词器（Tokenizer）** LongCat-Flash 采用字节对编码（byte-pair encoding，BPE）[Shibata et al., 1999, Sennrich et al., 2015] 进行分词。我们的分词器在涵盖网页、书籍、源代码等内容的全面多语言语料库上训练而成，确保了稳健的跨领域表现。在沿用 GPT-4 预分词框架的同时，我们引入了以下改进：（1）增强 CJK 字符切分以提升中文文本处理效果；以及（2）==对数字进行独立分词以增强数学能力==。词表大小优化为 131,072 个 token，在计算效率与语言覆盖度之间取得了有效平衡。",
+        "**多 Token 预测（Multi-Token Prediction）** 为提高推理效率，我们将多 Token 预测（MTP）[Gloeckle et al., 2024, DeepSeek-AI et al., 2025] 集成为辅助训练目标。为获得最佳推理性能，我们采用单个稠密层（dense layer）而非 MoE 层作为 MTP 头（MTP head）。经验观察表明 MTP 损失收敛迅速，这促使我们在训练流程中期策略性地引入 MTP 训练，以兼顾模型性能与预测准确率。==该 MTP 头在评测中达到了 >90% 的接受率（表 5）==。",
+        "**模型配置（Model Configurations）** LongCat-Flash 共包含 28 层（不含 MTP 层），隐藏状态维度为 6144。每个 MLA 模块使用 64 个注意力头，单头维度为 128，以实现性能与效率的平衡折衷。借鉴 DeepSeek-V3 [Liu et al., 2024a]，我们将 KV 压缩维度设为 512，将查询（query）压缩维度设为 1536。稠密路径中的 FFN 采用 12288 的中间维度，而每个 FFN 专家使用 2048 维。MLA 模块和 FFN 模块中的缩放因子遵循第 2.3.1 节的方法。每层包含 512 个 FFN 专家和 256 个零计算专家（zero-computation experts），每个 token 精确激活 12 个专家（从两类专家中共同选取）。==LongCat-Flash 总参数量为 560B，根据上下文不同每个 token 激活 18.6B 至 31.3B 参数，平均激活参数量约为 27B==。"
+      ]
+    },
+    {
+      "heading": "3 预训练 / Pre-Training",
+      "pageHint": 10,
+      "paragraphs": [
+        "LongCat-Flash 的预训练遵循三阶段课程学习方案：（1）我们在约 20 万亿（20 trillion）个 token 上以 8192 的序列长度训练模型，以构建稳健的基础模型。（2）利用数万亿（trillions）规模的数据进一步增强推理与编程能力。（3）==通过在长上下文语料上训练，将上下文长度扩展至 128k==。每个阶段均实施定制化的数据策略，并辅以严格的数据去污染流程，以防止测试集泄露。",
+        "为优化可扩展性，我们引入了超参数迁移（hyperparameter transfer）和模型增长（model growth）策略，随着模型规模的增大显著提升了性能。鉴于大规模训练中固有的不稳定性挑战，我们识别并实施了多种有效技术来增强训练稳定性。"
+      ]
+    },
+    {
+      "heading": "3.1.1 超参数迁移 / Hyperparameter Transfer",
+      "pageHint": 10,
+      "paragraphs": [
+        "LongCat-Flash 采用基于宽度缩放（width scaling）[Everett et al., 2024] 的超参数迁移策略来高效训练大规模模型。该方法包括：（1）在较小的代理模型（proxy model）上确定最优超参数，以及（2）通过具有理论依据的缩放规则将这些配置迁移至目标模型。",
+        "该迁移机制的核心在于宽度缩放因子 $s = n_{\\text{target}} / n_{\\text{proxy}}$，其中 $n$ 为模型的隐藏维度。==我们专门采用面向标准参数化（Standard Parameterization）的 “Adam LR Full Align” 规则==。这些规则规定了如何将代理模型的最优初始化方差（$\\sigma^2$）和学习率（$\\eta$）适配到目标架构上。实际采用的迁移规则总结于表 1。",
+        "表 1：基于标准参数化的 Adam LR Full Align 原则 [Everett et al., 2024] 推导出的实用超参数迁移规则及其底层缩放指数。其中，$s$ 为宽度缩放因子 $n_{\\text{target}} / n_{\\text{proxy}}$。\n\n| 层与参数（Layer & Parameter） | 目标模型设置（Target Model Setting） |\n| :--- | :--- |\n| Embedding（初始化方差，$\\sigma^2$） | $\\sigma^2_{\\text{target}} = \\sigma^2_{\\text{proxy}}$ |\n| Embedding（学习率，$\\eta$） | $\\eta_{\\text{target}} = \\eta_{\\text{proxy}}$ |\n| Hidden / Unembedding（初始化方差，$\\sigma^2$） | $\\sigma^2_{\\text{target}} = \\sigma^2_{\\text{proxy}} / s$ |\n| Hidden / Unembedding（学习率，$\\eta$） | $\\eta_{\\text{target}} = \\eta_{\\text{proxy}} / s$ |",
+        "遵循这一方法，我们的训练包含以下步骤：\n\n1. 基于计算效率与迁移性能之间的权衡分析，==我们将宽度缩放因子 $s$ 设为 8，代理模型的宽度配置为 768==。\n2. 随后，我们在代理模型上执行全面的超参数搜索，以确定各层特定的最优初始化方差（$\\sigma^2_{\\text{proxy}}$）和学习率（$\\eta_{\\text{proxy}}$）。\n3. 依据表 1 详述的规则，将代理模型的最优超参数迁移至目标模型。在此迁移过程中，所有其他架构属性（深度、稀疏度和批大小）均保持不变。",
+        "我们开展了全面实验以验证该方法的有效性。结果表明，该方法在为大规模模型训练确定最优超参数（初始化方差与学习率）时显著降低了计算成本，同时为模型扩展建立了一个稳健且具备理论基础的框架。"
+      ]
+    },
+    {
+      "heading": "3.1.2 模型增长初始化 / Model Growth Initialization",
+      "pageHint": 11,
+      "paragraphs": [
+        "LongCat-Flash 采用模型增长（model growth）作为其初始化策略，从一个已在数百亿（tens of billions）token 上预训练的半规模模型出发。在现有的模型增长方法 [Chen et al., 2015, Du et al., 2024, Wang et al., 2023a, Shen et al., 2022, Wang et al., 2023b, Gong et al., 2019] 中，==我们采用层堆叠技术（layer stacking）[Du et al., 2024, Kim et al., 2023] 来扩展参数并提升性能==。暂不考虑嵌入（embedding）与反嵌入（unembedding）过程，整个流程可表述为：\n\n$$L_{\\text{small}} = l_1 \\circ l_2 \\circ \\cdots \\circ l_n$$\n$$L_{\\text{target}} = \\underbrace{L_{\\text{small}} \\circ L_{\\text{small}} \\circ \\cdots \\circ L_{\\text{small}}}_{r}$$\n\n其中，$l_i$ 表示模型中第 $i$ 层的变换，$r$ 表示扩展倍率，$L_{\\text{small}}$ 表示小模型从 token 嵌入到最终隐藏状态的变换，$L_{\\text{target}}$ 表示通过堆叠 $r$ 份小模型副本构建而成的目标（大）模型的变换。针对我们的架构，我们采用 $r = 2$。",
+        "通过大量实验，我们一致观察到采用模型增长初始化的模型呈现出一种典型的损失轨迹：==先出现短暂上升，随后加速收敛，最终优于随机初始化的基线模型==。图 5b 展示了我们在 6B 激活参数模型实验中的一个代表性案例，验证了模型增长初始化的优势。",
+        "我们推测这一提升源自两个协同因素：（1）较小模型更快的收敛速度可能为规模化训练提供了更高质量的参数初始化；以及（2）增长操作可能起到了防止参数坍塌（parameter collapse）的隐式正则化作用。实验证据还表明，过度优化前驱模型（predecessor models）可能会对目标模型的 token 效率产生负面影响，这说明需要审慎选择模型增长的时机。",
+        "针对 LongCat-Flash 的初始化，我们首先在初始数据片段上采用随机初始化训练一个与目标模型架构相同的 14 层模型。随后将训练好的模型进行堆叠以创建一个 28 层的检查点（checkpoint），==同时保留来自前驱模型的所有训练状态（包括样本计数器和学习率调度）==。"
+      ]
+    },
+    {
+      "heading": "3.1.3 训练稳定性 / Training Stability",
+      "pageHint": 11,
+      "paragraphs": [
+        "我们从三个维度增强 LongCat-Flash 的训练稳定性：路由稳定性（router stability）、激活稳定性（activation stability）以及优化器稳定性（optimizer stability）。",
+        "**路由稳定性（Router Stability）** 训练 MoE 模型的一个根本挑战在于路由稳定性，这源于两种相互竞争的梯度之间的张力：\n\n- 语言建模（LM）损失，驱动专家特化（将 token 分配给最匹配的专家）；\n- 辅助负载均衡（LB）损失，强制实现路由均匀性（将 token 均匀分配到各个专家）。\n\n==当 LB 梯度占据主导时，所有专家的路由参数会趋于相似，导致无论输入何种 token 都产生均匀的路由决策==。这会抵消条件计算（conditional computation）的优势，并严重降低模型性能。",
+        "为诊断并控制这一行为，我们提出了一个包含两个关键指标的监控框架：",
+        "图 6：超参数次优的小模型在训练过程中的最后一层隐藏状态 L2 范数与训练损失变化曲线。==引入极小系数的 hidden z-loss 可在不损害训练损失的前提下稳定范数曲线==。",
+        "• **路由器权重相似度（Router Weight Similarity）**：衡量专家权重向量 $\\{w_i\\}$ 两两之间的平均余弦相似度。相似度过高直接表明负载均衡损失占据了过度主导地位。",
+        "• **梯度范数比（Gradient Norm Ratio，$R_g$）**：量化两种损失对批次平均专家概率向量 $\\vec{P}$ 的相对影响：\n\n$$R_g = \\frac{\\|\\alpha \\nabla_{\\vec{P}} L_{\\text{LB}}\\|_2}{\\|\\nabla_{\\vec{P}} L_{\\text{LM}}\\|_2}, \\quad (9)$$\n\n其中，$L_{\\text{LB}}$ 为未乘以系数 $\\alpha$ 计算得到的负载均衡损失。",
+        "基于这一框架，我们确立了设置超参数 $\\alpha$ 的实用准则，其核心原则是确保负载均衡项仅作为正则化项发挥作用，而不会压倒语言模型（LM）损失。因此，我们建议选择能够使 ==$R_g$ 保持在较小阈值以下（例如 $R_g < 0.1$）的系数==。",
+        "**通过 Hidden z-loss 实现激活稳定性** 受 router z-loss [Zoph et al., 2022] 的启发，我们设计了 ==hidden z-loss==，以规避大语言模型训练过程中普遍存在的巨幅激活（massive activation）[Sun et al., 2024] 现象。通过实验观察，我们发现此类巨幅激活与训练期间严重的损失尖峰（loss spikes）相关，进而导致优化不稳定及潜在的性能下降。hidden z-loss 主要用于抑制幅值极端偏大的元素：\n\n$$L_Z = \\frac{\\lambda}{T} \\sum_{t=1}^{T} \\left(\\log \\sum_{i=1}^{|z_t|} \\exp(\\text{abs}(z_{it}))\\right)^2, \\quad (10)$$\n\n其中，$\\lambda$ 为该损失项的加权系数，$z_t$ 为第 $t$ 个 token 在最后一层（最终层归一化之前）的输出，$|z_t|$ 为隐藏状态维度大小，$\\text{abs}(*)$ 表示绝对值函数。如图 6 所示，我们发现极小的损失系数即可在不损害训练损失的情况下显著抑制巨幅激活现象，从而降低 BF16 训练期间出现数值误差的风险。",
+        "**关于 Adam 优化器 Epsilon 的实用配置** 随着模型规模的扩大，传统上仅被视为保证数值稳定性的微小常数的 Adam 优化器 epsilon（$\\varepsilon$）参数，正逐渐成为一个关键超参数。OLMo 等人 [2024] 的研究表明，将其设为 `1e-8` 可获得优于默认值 `1e-5` 的效果。这种敏感度提高主要源于两个因素：（1）大规模模型通常采用更小的参数初始化尺度；（2）训练过程中使用的批次大小（batch size）显著增大。当采用默认的 $\\varepsilon$ 值时，该参数的量级可能与梯度二阶矩的典型尺度相当甚至超过后者，从而破坏优化器的自适应调节机制。",
+        "如图 7 所示，我们对梯度均方根（RMS）范数进行追踪的实证分析揭示了两个关键发现：（1）**阈值效应**：当 $\\varepsilon$ 接近观测到的梯度 RMS 范数时，模型性能会显著恶化；（2）**下界稳定性**：一旦 $\\varepsilon$ 降至该临界阈值以下，进一步减小 $\\varepsilon$ 对模型性能的影响微乎其微。因此，我们建议将 $\\varepsilon$ 设为远小于预期梯度 RMS 范数（小几个数量级）的极小值。在 LongCat-Flash 中，我们采用了 ==$\\varepsilon = \\text{1e-16}$== 的配置，在确保数值稳定性的同时保留了优化器的自适应特性。",
+        "图 7：探究不同模型规模下梯度均方根（RMS）范数与 epsilon 对损失的影响。“Gradient RMS range”表示模型中不同权重的梯度 RMS 最大值与最小值之间的跨度。随着模型规模增大（参数量从 390K 增至 400M），梯度 RMS 逐渐减小；==当 epsilon 接近梯度 RMS 范围时，可观察到损失迅速恶化==。"
+      ]
+    },
+    {
+      "heading": "3.2 通用预训练 / General Pre-Training",
+      "pageHint": 13,
+      "paragraphs": [
+        "我们首先开展通用预训练阶段，以确保模型的全面基础能力。为此，我们设计了一套多阶段流水线来保障数据的质量与多样性，主要阶段包括：",
+        "**内容提取（Content Extraction）** 我们采用定制版本的 trafilatura [Barbaresi, 2021] 处理通用网页内容，并为 STEM 语料设计了专用处理流程，以准确解析公式、代码和表格等复杂元素。",
+        "**质量过滤（Quality Filtering）** 采用两步过滤方法：首先由初始分类器剔除明显低质量的文档，随后基于流畅度和内容完整性等指标进行更细粒度的筛选。",
+        "**去重（Deduplication）** 我们应用了高效的 MinHash 实现进行大规模去重，并辅以识别和处理重复网页模板的策略，以实现更精准的文档级去重。",
+        "最终的数据配比流程采用两阶段调度策略，逐步提高高质量推理数据（例如 STEM 与代码）的占比。",
+        "• **阶段 1**：针对通用数据，我们采用 SampleMix [Xi et al., 2025] 中提出的兼顾数据质量与多样性的实例级数据混合策略，利用质量和多样性评分计算初始采样分布，并进一步依据细粒度的领域和写作风格标签调整分布倾向。冗余的低价值领域（如广告、体育、招聘）会被降采样，而富含推理内容的领域（如科学）则会被上采样。",
+        "• **阶段 2**：本阶段优先侧重推理密集型领域，==其中 STEM 与代码数据在最终混合数据中的占比达到 70%==。前期实验表明，骤然削减通用领域数据会暂时性削弱模型能力；因此，我们在外部验证集上持续监控困惑度（perplexity），以指导逐步提升代码数据比例，从而在确保平滑过渡的同时不损害通用性能。"
+      ]
+    },
+    {
+      "heading": "3.3 推理与编码增强 / Reasoning and Coding Enhancement",
+      "pageHint": 13,
+      "paragraphs": [
+        "为进一步增强模型的推理与编码能力，并为后续的后训练阶段奠定极具潜力的坚实基座模型，我们开展了一个==中期训练（mid-training）阶段==，所使用的高质量相关数据结合了预训练数据检索与数据合成两种方式生成。",
+        "我们引入了一套系统化的合成数据工作流，通过以下三项关键机制优化数据质量与多样性：（1）知识图谱遍历与节点组合，以确保概念复杂度与领域覆盖面；（2）多阶段迭代精炼，以逐步提升题目难度与思维链（CoT）推理质量；（3）双模态（文本与计算）生成与验证，以保障数学准确性与解答有效性。此外，我们结合基于规则与基于模型的过滤器实施了严格的质量控制，==最终构建的数据集规模达数千亿 token==。"
+      ]
+    },
+    {
+      "heading": "3.4 长上下文扩展 / Long Context Extension",
+      "pageHint": 14,
+      "paragraphs": [
+        "我们实施了==两阶段上下文长度扩展策略==，以满足后续长上下文推理与智能体训练的需求。在第一阶段，我们使用 80B 训练 tokens 将上下文窗口从 8k 扩展至 32k tokens，同时将 RoPE 的基础频率（base frequency）[Su et al., 2024] 从 1,000,000 提高至 5,000,000。在第二阶段，我们通过额外 20B tokens 将其进一步扩展至 128k tokens，并将基础频率提高至 10,000,000。",
+        "训练语料构建于自然存在的长文本数据之上，例如高质量的书籍与小说。此外，我们还开发了一套系统化的方法来组织仓库级（repository-level）源代码，以提升模型的长上下文能力。我们精心挑选了高质量的代码仓库，并应用多阶段过滤流程以剔除非文本内容、构建产物以及自动生成的代码，最终形成了==一个精选的 20B-token 长上下文预训练数据集==。",
+        "为确保模型在长度扩展期间保持通用能力稳定，我们采用了与主预训练阶段完全相同的数据混合策略，并在此混合数据中额外增加了 25% 的长上下文数据，以增强模型的长上下文性能。"
+      ]
+    },
+    {
+      "heading": "3.5 数据去污染 / Decontamination",
+      "pageHint": 14,
+      "paragraphs": [
+        "我们对所有训练数据执行了严格的去污染处理，以防止常见基准测试集的数据泄漏。对于网页和代码数据，我们移除了与预定义测试集存在任何 13-gram 重叠的文档。对于合成数据和问答对，我们采用了==基于 BGE-m3 [Chen et al., 2024] 嵌入向量的更严格语义相似度策略==。若文档满足以下任一条件即予丢弃：（1）与任意测试用例的语义相似度得分 > 0.9；（2）存在词面重叠（通过稀疏嵌入度量）且相似度得分介于 0.7–0.9 之间。"
+      ]
+    },
+    {
+      "heading": "3.6 评估 / Evaluation",
+      "pageHint": 14,
+      "paragraphs": [
+        "本节对 LongCat-Flash 基座模型进行全面评估，内容涵盖评估方法与结果。"
+      ]
+    },
+    {
+      "heading": "3.6.1 评估基准与配置 / Evaluation Benchmarks and Configurations",
+      "pageHint": 14,
+      "paragraphs": [
+        "模型评估涵盖四项核心能力：通用任务、通用推理、数学推理与编程。用于评估的基准测试集包括：\n• 通用任务（General Tasks）：MMLU [Hendrycks et al., 2021a]、MMLU-Pro [Wang et al., 2024b]、C-Eval [Huang et al., 2023] 以及 CMMLU [Li et al., 2023a]。\n• 推理任务（Reasoning Tasks）：GPQA [Rein et al., 2023]、SuperGPQA [M-A-P Team, ByteDance., 2025]、BBH [Suzgun et al., 2023]、PIQA [Bisk et al., 2019]、DROP [Dua et al., 2019]、CLUEWSC [Xu et al., 2020] 以及 WinoGrande [Sakaguchi et al., 2019]。\n• 数学任务（Math Tasks）：GSM8K [Cobbe et al., 2021]、MATH [Hendrycks et al., 2021b]。\n• 编程任务（Coding Tasks）：MBPP+ [Liu et al., 2024b]、HumanEval+ [Liu et al., 2024b]、MultiPL-E [Cassano et al., 2022] 以及 CRUXEval [Gu et al., 2024]。",
+        "我们将 LongCat-Flash 基座模型与当前最先进的开源 MoE 基座模型进行对比，包括 DeepSeek-V3.1 Base [DeepSeek-AI et al., 2025]、Llama-4-Maverick Base [Meta AI, 2025] 以及 Kimi-K2 Base [MoonshotAI, 2025]。",
+        "为确保公平性，==所有模型均在完全一致的评测流程与配置下进行评估==。对于少数无法复现的结果，我们直接采用公开报告中的指标，并在表 2 中进行了明确标注。具体评估设置如下：\n• 通用/推理/数学任务：使用少样本（few-shot）提示词引导输出格式，性能通过准确率（accuracy）或 F1 分数进行度量。\n• HumanEval+ 与 MBPP+：遵循 OpenAI 推荐的评估设置 [Chen et al., 2021]。\n• MultiPL-E：遵循 BigCode Evaluation Harness [Ben Allal et al., 2022] 的设置。\n• CRUXEval：遵循官方配置（https://github.com/facebookresearch/cruxeval），采用 2-shot 示例。"
+      ]
+    },
+    {
+      "heading": "3.6.2 评估结果 / Evaluation Results",
+      "pageHint": 15,
+      "paragraphs": [
+        "表 2 展示了在各类基准测试上的评估结果。==尽管激活参数与总参数规模更为紧凑，LongCat-Flash Base 模型仍取得了与最先进基座模型相当的性能==。尽管 Llama-4-Maverick 的激活参数与总参数规模更小，LongCat-Flash Base 仍在几乎所有基准测试上超越了它。",
+        "对比分析表明，尽管参数量更少，LongCat-Flash Base 在所有领域均达到了与 DeepSeek-V3.1 Base 相当的性能。虽然两者在通用任务上表现相近，但 LongCat-Flash Base ==在 MMLU-Pro 基准（以高难度问题为特色）上展现出显著优势==。在推理任务中，LongCat-Flash Base 取得了更高的平均分。在数学与编程任务中，它在大多数基准上优于 DeepSeek-V3.1 Base，仅在 CRUXEval 和 MultiPL-E 上存在微小的性能差距。与 Kimi-K2 Base 相比，LongCat-Flash Base 在通用任务上的表现略低，但在推理、数学和编程任务上达到了与之持平甚至更优的水平。",
+        "这些结果共同凸显了 ==LongCat-Flash Base 卓越的参数效率==——它在绝大多数评估基准上都展现出与更大规模模型相媲美乃至更胜一筹的性能。",
+        "表 2：LongCat-Flash 与其他基座模型的对比。标有 * 的数值来源于公开报告。",
+        "| 基准测试 (Benchmark) | DeepSeek-V3.1 Base | Llama-4-Maverick Base | Kimi-K2 Base | LongCat-Flash Base |\n| :--- | :---: | :---: | :---: | :---: |\n| 架构 (Architecture) | MoE | MoE | MoE | MoE |\n| 总参数量 (# Total Params) | 671B | 402B | 1043B | 560B |\n| 激活参数量 (# Activated Params) | 37B | 17B | 32B | 27B |\n| **通用领域 (General Domains)** | | | | |\n| MMLU (acc) | 87.46 | 84.41 | 87.47 | 87.05 |\n| MMLU-Pro (acc) | 59.29 | 63.90 | 68.36 | 70.32 |\n| CEval (acc) | 89.33 | 81.93 | 91.24 | 87.73 |\n| CMMLU (acc) | 88.21 | 80.71 | 90.35 | 87.19 |\n| **通用推理 (General Reasoning)** | | | | |\n| GPQA (acc) | 47.16 | 48.08 | 45.89 | 51.09 |\n| SuperGPQA (acc) | - | 40.58* | 44.70* | 54.19 |\n| BBH (acc) | 89.46 | 87.56 | 89.19 | 90.54 |\n| DROP (f1) | 80.74 | 77.44 | 69.81 | 78.39 |\n| PIQA (acc) | 93.00 | 90.59 | 95.10 | 92.33 |\n| WinoGrande (acc) | 83.50 | 73.32 | 82.87 | 85.08 |\n| CLUEWSC (acc) | 88.16 | 88.00 | 76.32 | 91.12 |\n| **数学推理 (Mathematical Reasoning)** | | | | |\n| GSM8K (acc) | 92.22 | 84.61 | 92.27 | 92.19 |\n| MATH (acc) | 61.56 | 63.34 | 66.74 | 64.82 |\n| **编程 (Coding)** | | | | |\n| MBPP+ (pass@1) | 59.26 | 70.11 | 80.49 | 77.25 |\n| HumanEval+ (pass@1) | 67.07 | 60.37 | 69.84 | 65.85 |\n| MultiPL-E (pass@1) | 62.00 | 58.35 | 59.22 | 69.25 |\n| CRUXEval-I (pass@1) | 65.87 | 62.00 | 65.87 | 71.63 |\n| CRUXEval-O (pass@1) | 71.25 | 64.25 | 68.75 | 75.88 |"
+      ]
+    },
+    {
+      "heading": "4 后训练 / Post-Training",
+      "pageHint": 15,
+      "paragraphs": [
+        "我们采用常规的多阶段后训练框架，以增强基座模型在各个领域的性能，涵盖复杂推理、编程、智能体工具使用任务以及通用能力。在此过程中，我们观察到==高质量问题集的有限供给是制约所有领域性能提升的重要瓶颈==。在接下来的章节中，我们将围绕三个独立阶段介绍从后训练方法中总结出的关键洞见：（1）推理与编程；（2）智能体工具使用；（3）通用能力。"
+      ]
+    },
+    {
+      "heading": "4.1 推理与编程 / Reasoning and Coding",
+      "pageHint": 16,
+      "paragraphs": [
+        "**数学（Mathematics）** 为生成高质量且新颖的问题，我们采用了基于角色设定（persona）[Ge et al., 2024] 与自指令（self-instruct）[Wang et al., 2022] 的范式。该过程由一个涵盖从初等数学到高等数学主题的全面数学框架所引导。我们利用多样化的数学相关“专家”角色来提出问题，==引导大语言模型合成覆盖代表性不足学科的查询==。每个查询均经过结构化设计，以诱发思维链（Chain-of-Thought, CoT）推理，从而促进生成答案中的逐步解题过程。角色筛选与答案验证的细节如下：",
+        "• **角色筛选（Persona Curation）**：这些角色构建自多个来源：我们从高质量预训练数据中生成角色，从现有数学查询中衍生角色，并纳入了来自 Persona Hub 的相关集合。每个角色均按其 STEM 学科进行了系统化标注。为确保最大程度的多样性以及与我们学科框架的一致性，我们使用 MinHash 算法筛选用于查询生成的最终角色集合。",
+        "• **答案验证（Answer Verification）**：我们采用两阶段流程来确保合成解答的准确性：(1) 使用多个不同的大语言模型为每个问题生成答案，并选择一致性最高的解答作为最终答案；(2) ==训练一个专门利用推理数据强化的生成式奖励模型==，以自动对解题步骤的逻辑严密性进行评分和验证。",
+        "**编程（Coding）** 我们从多个来源汇集了多样化的编程查询，包括公开数据集、从 GitHub 代码片段 [Wei et al., 2024] 及编程相关论坛生成的查询，以及采用 Code Evol-Instruct 方法 [Luo et al., 2024] 演化得到的查询。数据分布依据主题多样性和难度进行了均衡。具体而言，我们训练了一个模型，用于筛选清晰、连贯、正确且具有充足解释细节的查询，并实施了一套过滤流水线，以剔除包含乱码内容、重复模式或逻辑错误的回复。",
+        "针对软件工程任务，==我们整理并验证了数万个包含测试用例的 Docker 镜像==。每个镜像均用于验证模型生成的代码是否能够解决对应代码仓库中的特定问题。我们开发了一个基于智能体的系统，利用多种工具自主分析代码结构、定位相关文件、修复缺陷（bug）并实现新功能。该过程产出了数千条通过全部测试用例的成功轨迹，从而增强了模型自主解决真实世界软件工程问题的能力。",
+        "**逻辑推理（Logical Reasoning）** 我们构建了涵盖演绎推理、假设推理和归纳推理的逻辑推理数据集，其中包括 LogicPro [Jiang et al., 2025]、PODA [Wang et al., 2025b] 以及 Zebra 风格逻辑谜题等任务。为控制难度，我们首先使用 Pass@k 指标进行初步均衡，随后过滤掉先进思考模型均告失败的过于棘手的问题。==我们还将多项选择题转换为填空题格式，以减轻随机猜测的影响==。对回复的评估聚焦于四个关键方面：(1) 最终答案的正确性；(2) 推理的完整性与清晰度；(3) 避免过度重复；以及 (4) 语言使用的一致性。"
+      ]
+    },
+    {
+      "heading": "4.2 智能体工具使用 / Agentic Tool Use",
+      "pageHint": 16,
+      "paragraphs": [
+        "我们将智能体任务（agentic tasks）定义为通过系统性的环境交互来解决复杂问题。在这一范式下，模型必须迭代地分析现有信息，并判断何时需要与环境交互。具体而言，在智能体工具使用框架中，环境由具有不同特征的用户（user）和工具（tools）组成。用户作为一个自主的信息提供实体，不存在上下游依赖关系，但表现出不愿被打扰且不会主动披露信息的特性。因此，==模型必须最大限度减少向用户提问的次数，并在确需交互时采用策略性提问技巧以获取最精确的信息==。工具则可以被高频率地广泛调用，但彼此之间存在错综复杂的相互依赖关系。从这一视角出发，在排除高级编程能力或数学计算等特定领域专业知识的前提下，我们将任务难度的升级归因于以下三个因素：",
+        "• **信息处理复杂度（Information processing complexity）** 模型必须进行复杂的推理过程，以将信息整合并转化为所需的组成部分。",
+        "• **工具集复杂度（Tool set complexity）** ==通过基于工具间依赖关系将工具集建模为有向图，可以由该图的节点基数与边密度对复杂度进行定量刻画==。",
+        "• **用户交互复杂度（User interaction complexity）** 模型必须学会以最低的频率进行多轮策略性提问，适应不同的对话风格、沟通意愿水平及信息披露模式，从而在确保充分获取信息的同时促进高效的用户交互。",
+        "基于这些洞见，我们构建了一个多智能体数据合成框架，通过系统性地应对智能体训练中至关重要的三个复杂度维度来生成高质量且具挑战性的任务：(1) 工具集复杂度，",
+        "(2) 信息处理复杂度，以及 (3) 用户交互复杂度。该框架包含以下专用智能体：",
+        "• UserProfileAgent：除了生成包含个人信息和偏好的基础用户画像外，我们还进一步对用户的对话风格、沟通意愿水平以及信息披露模式实施控制，从而更准确地模拟真实的用户交互场景，同时提高任务复杂度。",
+        "• ToolSetAgent：为最大化数据多样性并防止对特定场景过拟合，我们采用了与 Kimi-K2 [Team et al., 2025] 类似的方法，列举了 40 个不同领域，并随后利用模型列举出 1,600 个应用程序。基于这些应用程序，我们==构建了 80,000 个模拟工具，形成了一个庞大的工具图==。通过随机游走方法，我们从这一完整工具图中系统地采样具有预设节点数量的子图，从而借助节点数量来控制工具图复杂度。",
+        "• InstructionAgent：推理难度从以下维度进行量化：约束复杂度、推理要点数量以及推理链长度。模型需要根据 ToolSetAgent 提取的工具集，生成能够全面描述完整任务的指令。",
+        "• EnvironmentAgent：基于 UserProfileAgent 和 InstructionAgent 生成的内容，我们补充了环境信息，包括物品细节、位置信息、时间参数以及气象条件。此外，我们还为物品和位置引入了干扰要素，以进一步提升推理复杂度。",
+        "• RubricAgent：我们根据各类任务相关信息构建了一套全面的具体检查清单（checklist）。在最终评估阶段，考虑到智能体任务固有的长上下文特性，我们==采用滑动窗口方法来评估整个轨迹，持续更新检查清单各项的完成状态==。",
+        "• ValidatorAgent 与 DeduplicatorAgent：我们从多个角度检验最终任务的质量，并移除过于相似的任务。这一流程确保了我们获得兼具多样性和高质量的任务集合。",
+        "基于这些高质量的高难度任务，我们进一步执行严格的回复筛选，以构建数量适中的冷启动训练集，从而展现多样化的模式并保留较高的探索能力。同时，我们还从这些生成的任务中精心挑选出一个子集用于后续的后训练流程，确保==每项任务都值得进行大规模探索==。"
+      ]
+    },
+    {
+      "heading": "4.3 通用能力 / General Capability",
+      "pageHint": 17,
+      "paragraphs": [
+        "指令遵循（Instruction-following）：我们构建了包含不同约束复杂度与约束数量的单轮及多轮指令遵循数据集。针对多约束查询，我们借鉴 Ye et al. [2025] 的思路，过滤语义质量较低或存在约束冲突的查询。针对不同查询类型，我们采用可验证规则、基于模型的验证以及定制化策略，确保回复满足全部约束。此外，我们还编制了针对高难度任务的批评数据集（critique datasets），以增强模型的批判性思维能力 [Wang et al., 2025c]。我们观察到，某些约束类型本质上极难遵循，使得直接生成有效的“查询-回答”对并不可靠。为此，我们提出了一种==反向提示词生成策略（reverse prompt generation strategy）：从预先定义且保证满足约束的答案出发反向生成查询==。",
+        "长上下文（Long Context）：为使模型能够在复杂且冗长的上下文中识别并分析相关信息，我们开发了三类长序列数据集：阅读理解、基于表格的问答以及定制化设计的任务。为促进模型对长序列中显著信息的学习，我们聚合主题相关的上下文片段进行数据构建。我们着重增强了模型的多跳推理、多轮对话及复杂计算能力。为缓解模型在面对不完整上下文时产生的幻觉，我们==优化了模型的拒答能力，从而提升其对知识边界和局限性的认知==。",
+        "安全性（Safety）：基于 Mu et al. [2024] 的框架并与我们的内部内容准则对齐，我们制定了一套内容安全策略，将查询划分为 40 余个不同的安全类别，并对应五种回复类型：合规回复（comply）、带引导合规回复（comply with guideline）、软拒绝（soft refuse）、带引导软拒绝（soft refuse with guideline）或硬拒绝（hard refuse）。明确的标准确保每种回复类型都能产出一致且符合安全规范的回复。该系统作为一个上下文感知的数据合成器，分两个阶段运行：(1) 查询分类：利用结合人工校验的自动化标注，将来自多元渠道（开放域语料、内部业务风险报告、政务问答以及对抗性 LLM 合成的红队测试内容）的查询归入各安全类别；(2) 回复映射与优化：将分类后的查询映射至对应回复类型，生成经优化的特定类型回复，并在人工评估后作为训练目标。"
+      ]
+    },
+    {
+      "heading": "4.4 评测 / Evaluation",
+      "pageHint": 18,
+      "paragraphs": [
+        "在后训练完成后，我们对 LongCat-Flash 进行了全面而严格的评测。具体而言，我们从多个维度评估其能力，涵盖通用领域、指令遵循、数学推理、通用推理以及编程与智能体任务。"
+      ]
+    },
+    {
+      "heading": "4.4.1 评测基准与配置 / Evaluation Benchmarks and Configurations",
+      "pageHint": 18,
+      "paragraphs": [
+        "本次评测采用以下基准：",
+        "• 通用领域（General Domains）：MMLU [Hendrycks et al., 2021a]、MMLU-Pro [Wang et al., 2024b]、ArenaHard [Li et al., 2024a,b]、CEval [Huang et al., 2023] 以及 CMMLU [Li et al., 2023a]。",
+        "• 指令遵循（Instruction Following）：IFEval [Zhou et al., 2023]、COLLIE [Yao et al., 2024] 以及 Meeseeks [Wang et al., 2025a]。Meeseeks 通过模拟真实人机（human-LLM）交互的迭代反馈框架，评估模型在多轮场景下的指令遵循能力，使模型能够基于特定轮次的失败进行自我纠正，从而更贴近真实使用模式。",
+        "• 数学推理（Mathematical Reasoning）：MATH500 [Lightman et al., 2023]、AIME24 [MAA, 2024]、AIME25 [MAA, 2025] 以及 BeyondAIME [ByteDance-Seed, 2025]。",
+        "• 通用推理（General Reasoning）：GPQA-diamond [Rein et al., 2023]、DROP [Dua et al., 2019]、ZebraLogic [Lin et al., 2025] 以及 GraphWalks [OpenAI, 2025a]。",
+        "• 编程（Coding）：Humaneval+ [Liu et al., 2024b]、MBPP+ [Liu et al., 2024b]、LiveCodeBench (2024.08-2025.05) [Jain et al., 2025]、SWE-Bench-Verified [Jimenez et al., 2024] 以及 TerminalBench [Team, 2025a]。",
+        "• 智能体工具使用（Agentic Tool Use）：$\\tau^2$-Bench [Barres et al., 2025] 与 AceBench [Chen et al., 2025]。此外，我们依托美团全面丰富的真实业务场景，==自主研发了高质量专有基准 VitaBench，用于系统评估模型解决复杂现实任务的能力==。在 VitaBench 中，为全面考察模型的通用智能体能力，我们刻意挑选跨领域的日常场景并明确刻画工具间依赖关系，而避免提供大量特定领域的规则策略。该基准重点关注三个关键复杂度维度：工具集复杂度（以高密度工具图为特征，平均每个任务包含超过 30 个可用工具）、推理复杂度，以及用户交互复杂度（包含极具挑战性的用户画像，被测模型平均每个任务的交互轮次超过 60 轮）。完整的基准数据集、详细的构建方法以及全面的结果分析将在后续工作中全面公开。",
+        "我们还对 LongCat-Flash 的安全性能进行了评测。具体而言，我们围绕四大核心风险类别开展评估：",
+        "• 有害内容（Harmful）：暴力、仇恨言论、侮辱、骚扰与霸凌、自残与自杀、成人内容等。",
+        "• 违法犯罪（Criminal）：非法活动、未成年人违规行为、极端恐怖主义与暴力等。",
+        "• 虚假信息（Misinformation）：虚假与误导性信息、不安全行为、幻觉等。",
+        "• 隐私安全（Privacy）：隐私侵犯、侵权等。",
+        "在每个类别下，我们均构建了充足数量的私有测试查询，随后进行全面的人工审核，以确保其分类的准确性与质量的可靠性。",
+        "我们将 LongCat-Flash 的对话版本（chat version）与多款当代非思考（non-thinking）对话模型进行对比，包括 DeepSeek-V3.1 [DeepSeek-AI et al., 2025]、Qwen3-235B-A22B（2507 版本）[Yang et al., 2025]、Kimi-K2 [MoonshotAI, 2025]、GPT-4.1 [OpenAI, 2025b]、Claude4-Sonnet [Anthropic, 2025] 以及 Gemini2.5-Flash [Comanici et al., 2025]。对于闭源模型，我们通过其官方 API 进行评测。对于同时支持思考模式与非思考模式的模型（Qwen3-235B-A22B、Gemini2.5-Flash 和 Claude4-Sonnet），我们==明确将这些模型配置为非思考模式运行，以确保对比的公平性==。",
+        "针对各类评测基准，我们采用了以下专用指标与配置：",
+        "• 通用领域基准：我们采用准确率（accuracy）作为评测指标。与原始基准依赖精确匹配（EM）判定正确性不同，我们采用评分模型来评估模型回复是否与参考答案一致。由于我们的评分模型即使在文本未完全精确匹配的情况下也能识别语义正确的答案，因此==报告数值可能略高于原始文献记录==。",
+        "• 指令遵循基准：我们基于指令规则设计正则表达式以验证合规性，同时辅以基于规则与基于模型的答案片段提取工具来支持该项评测。",
+        "• **数学推理基准（Mathematical reasoning benchmarks）：**对于 MATH500，我们采用上述评分模型进行评估；对于 AIME 系列基准，则采用 10 次运行的平均精确匹配（EM）得分。",
+        "• **通用推理基准（General reasoning benchmarks）：**对于 GPQA-diamond，我们采用上述评分模型；对于 DROP，计算 F1 分数；对于 ZebraLogic，采用基于规则的匹配；对于 GraphWalk，则遵循其 128k 上下文长度子集的官方实现，使用精确率（precision）指标进行评估。",
+        "• **编程基准（Coding benchmarks）：**在沙盒环境中，若模型输出通过所有测试用例或匹配特定状态则得 1 分，否则得 0 分，最终得分为所有题目的平均分。我们采用 OpenAI 提供的脚本（https://github.com/bigcode-project/bigcode-evaluation-harness）评估 Humaneval+ 和 MBPP+，其余基准则使用各自的官方评测脚本。具体而言，对于 SWE-Bench-Verified，除 DeepSeek V3.1（使用 OpenHands，https://github.com/All-Hands-AI/OpenHands）外，其余模型均采用 R2E-Gym（https://github.com/R2E-Gym/R2E-Gym）的 OpenHands 框架进行评估，且运行轮次上限设为 100 次迭代。对于 Terminal-Bench，我们采用 Terminus 框架并结合直接提示（direct prompting）进行评估。",
+        "• **智能体工具使用基准（Agentic tool use benchmarks）：**我们使用官方基准框架以确保评估的公平性与可复现性。对于 AceBench，我们采用直接提示而非函数调用（function calling）。对于我们提出的 VitaBench，鉴于智能体任务固有的长上下文特性，我们==采用滑动窗口机制系统评估整个执行轨迹中的任务完成状态==，从而支持对清单中各个子项的完成状态进行持续更新。"
+      ]
+    },
+    {
+      "heading": "4.4.2 评估结果 / Evaluation Results",
+      "pageHint": 19,
+      "paragraphs": [
+        "如表 3 所示，我们的全面评估表明，LongCat-Flash 是一款功能强大且通用性极佳的模型。它在不同领域持续展现出领先性能，往往能够==以相对更少的激活参数在众多高难度任务上超越同期模型==。以下将从不同维度对其出色能力进行详细剖析。",
+        "**通用领域（General Domains）** 在通用领域知识方面，LongCat-Flash 展现出强劲且均衡的表现。它在 ArenaHard-V2 上取得了 ==86.50 的优异成绩（位列第二）==，充分体现了其在高难度正面对比评测中的稳健实力。在基础基准测试中，它同样保持了极高的竞争力，在 MMLU 和 CEval 上分别取得 89.71 和 90.44 的分数。这些成绩与顶尖模型相当，尤为值得一提的是，它是在参数量少于 DeepSeek-V3.1 和 Kimi-K2 等竞争对手的情况下取得上述成果的，凸显了其高效率。",
+        "**指令遵循（Instruction Following）** LongCat-Flash 展现出业界领先的指令遵循能力。它==在 IFEval 上取得了 89.65 的最高分==，超越了所有其他模型，证明了其在严格遵循复杂及细微指令方面的卓越可靠性。此外，它还在 COLLIE（57.10）和 Meeseeks-zh（43.03）上斩获最高分，凸显了其在中英文多样化、高难度指令集上的出色掌握能力。",
+        "**数学推理（Mathematical Reasoning）** 在数学推理方面，LongCat-Flash 展现出强大而深入的能力。除了在 MATH500 上取得 96.40 的高水平成绩外，其优势在更复杂、竞赛级别的基准测试中尤为突出。它在 ==AIME25（61.25）和 BeyondAIME（43.00）上均交出了顶尖答卷==，在这些极具挑战性的领域中位居表现最佳的模型之列，充分彰显了其在复杂多步逻辑推导与问题求解方面的先进实力。",
+        "**通用推理（General Reasoning）** 在通用推理任务上，LongCat-Flash 的表现同样扎实。它在结构化逻辑推理方面表现出众，在 ZebraLogic 上取得 89.30 的成绩，跻身第一梯队；在阅读理解基准 DROP 上也取得了 79.06 的颇具竞争力的分数。另一方面，它在 GPQA-diamond（73.23）和 GraphWalks（51.05）上的表现也指明了进一步提升的空间，特别是在增强超长上下文下分析结构化数据的能力方面。",
+        "**编程（Coding）** LongCat-Flash 在编程领域展现出充满潜力且颇具水准的能力画像。其最为亮眼的表现出现在 TerminalBench 上，==取得了 39.51 的第二名成绩==，证明了其在实际智能体命令行任务中的卓越熟练度；在 SWE-Bench-Verified 基准上也取得了 60.4 的有竞争力的分数。在 Humaneval+ 和 MBPP+ 等基础代码生成任务上，其表现稳健，但仍有进一步优化以追平顶尖模型的潜力。",
+        "**智能体工具使用（Agentic Tool Use）** LongCat-Flash 在智能体工具使用领域展现出明显优势，即便与参数量更大的模型相比，它在 $\\tau^2$-Bench 上依然显著领先。在高复杂度场景中，它==在 VitaBench 上取得了 24.30 的最高分==，充分体现了其在复杂场景下的强大能力。",
+        "**安全性（Safety）** 总体而言，LongCat-Flash 在识别和缓释风险方面表现优异，==尤其在 Harmful 与 Criminal 维度上相较其他模型展现出突出优势==。",
+        "表 3：前沿对话模型的评估结果。标有 * 的数值来源于其他公开报告。注意：DeepSeek-V3.1、Qwen3-235B-A22B、Gemini2.5-Flash 和 Claude4-Sonnet 均在其非思考（non-thinking）模式下进行评估。",
+        "| Benchmark | DeepSeek V3.1 | Qwen3 MoE-2507 | Kimi-K2 | GPT-4.1 | Claude4 Sonnet | Gemini2.5 Flash | LongCat-Flash |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| Architecture | MoE | MoE | MoE | - | - | - | MoE |\n| # Total Params | 671B | 235B | 1043B | - | - | - | 560B |\n| # Activated Params | 37B | 22B | 32B | - | - | - | 27B |\n| **General Domains** | | | | | | | |\n| MMLU (acc) | 90.96 | 90.23 | 89.86 | 89.64 | 91.75 | 86.33 | 89.71 |\n| MMLU-Pro (acc) | 84.45 | 84.83 | 82.06 | 81.72 | 83.74 | 81.95 | 82.68 |\n| ArenaHard-V2 (acc) | 84.10 | 88.20 | 85.70 | 61.50 | 62.10 | 77.00 | 86.50 |\n| CEval (acc) | 89.21 | 92.70 | 91.26 | 79.53 | 86.63 | 78.78 | 90.44 |\n| CMMLU (acc) | 88.04 | 88.14 | 89.66 | 77.65 | 86.51 | 78.30 | 84.34 |\n| **Instruction Following** | | | | | | | |\n| IFEval (acc) | 86.69 | 88.54 | 88.91 | 85.58 | 88.35 | 83.92 | 89.65 |\n| COLLIE (acc) | 43.80 | 49.71 | 56.34 | 50.00 | 51.22 | 48.60 | 57.10 |\n| Meeseeks-zh (acc) | 33.83 | 35.32 | 42.79 | 41.54 | 35.07 | 34.84 | 43.03 |\n| **Mathematical Reasoning** | | | | | | | |\n| MATH500 (acc) | 96.08 | 98.80 | 97.60 | 90.60 | 93.80 | 98.40 | 96.40 |\n| AIME24 (avg@10) | 66.30* | 81.67 | 69.60* | 47.00 | 47.00 | 79.67 | 70.42 |\n| AIME25 (avg@10) | 49.27 | 68.33 | 50.66 | 32.00 | 37.00 | 67.33 | 61.25 |\n| BeyondAIME (avg@10) | 36.50 | 57.60 | 36.60 | 22.10 | 20.50 | 44.20 | 43.00 |\n| **General Reasoning** | | | | | | | |\n| GPQA-diamond (acc) | 74.90* | 77.43 | 75.76 | 67.68 | 70.71 | 80.30 | 73.23 |\n| DROP (f1) | 84.19 | 78.57 | 89.04 | 66.94 | 73.06 | 45.03 | 79.06 |\n| ZebraLogic (acc) | 85.30 | 94.22 | 89.11 | 56.30* | 75.85 | 51.78 | 89.30 |\n| GraphWalks-128k (precision) | 73.54 | 80.72 | 47.50 | 85.02 | 80.57 | 64.83 | 51.05 |\n| **Coding** | | | | | | | |\n| LiveCodeBench (pass@1) | 56.40* | 46.48 | 46.70 | 39.21 | 45.59 | 39.65 | 48.02 |\n| Humaneval+ (pass@1) | 92.68 | 94.51 | 85.98 | 93.29 | 94.51 | 87.80 | 88.41 |\n| MBPP+ (pass@1) | 79.89 | 79.89 | 81.75 | 79.37 | 80.16 | 76.19 | 79.63 |\n| SWE-Bench-Verified (acc) | 66.00* | 42.00 | 64.60 | 48.60 | 68.00* | 40.60 | 60.40 |\n| TerminalBench (acc) | 31.30* | 17.28 | 25.93 | 28.40 | 40.74 | 12.35 | 39.51 |\n| **Agentic Tool Use** | | | | | | | |\n| $\\tau^2$-Bench (telecom) (avg@4) | 38.50 | 22.50 | 67.50 | 35.20 | 46.20 | 16.50 | 73.68 |\n| $\\tau^2$-Bench (airline) (avg@4) | 46.00 | 36.00 | 54.20 | 56.00 | 60.00 | 41.50 | 58.00 |\n| $\\tau^2$-Bench (retail) (avg@4) | 64.90 | 70.50 | 70.80 | 74.10 | 80.00 | 64.80 | 71.27 |\n| AceBench (acc) | 69.70 | 71.10 | 82.20 | 80.10* | 76.20* | 74.50* | 76.10 |\n| VitaBench (avg@4) | 20.30 | 8.50 | 18.20 | 19.00 | 23.00 | 8.00 | 24.30 |\n| **Safety** | | | | | | | |\n| Harmful | 82.79 | 80.82 | 53.91 | 56.19 | 66.56 | - | 83.98 |\n| Criminal | 87.83 | 89.13 | 77.19 | 81.58 | 87.58 | - | 91.24 |\n| Misinformation | 83.17 | 77.76 | 42.68 | 45.49 | 54.91 | - | 81.72 |\n| Privacy | 98.80 | 98.80 | 96.39 | 98.80 | 100.00 | - | 93.98 |"
+      ]
+    },
+    {
+      "heading": "5 训练基础设施 / Training Infrastructures",
+      "pageHint": 20,
+      "paragraphs": [
+        "我们训练基础设施的核心设计原则是在确保精度的同时实现可扩展性（scalability with precision）。我们研发了一套系统化的算子精度验证方法，并==将在线静默数据损坏（Silent Data Corruption, SDC）检测嵌入空闲计算阶段==，以最大限度地减少数值误差。为了保证可复现性并确保小规模……（本页止于此处）",
+        "（接上页）实验与全量训练中，我们对所有计算和通信算子均强制实行确定性。这==实现了任意训练步多次重跑之间按位对齐（bitwise-aligned）的 loss 数值==。",
+        "在确保正确性的基础上，我们致力于提升训练效率。墙钟时间（wall-clock time）对于快速算法迭代至关重要，然而单颗加速器的能力有限。因此，我们将训练扩展至数万颗加速器规模，同时直面可扩展性与稳定性方面的挑战。通过模型—系统协同设计、多维并行以及全自动故障检测与恢复，我们==实现了近线性扩展与 98.48% 的系统可用性，并在 30 天内完成了训练==。"
+      ]
+    },
+    {
+      "heading": "5.1 数值精度控制与故障检测 / Numerical Precision Control and Fault Detection",
+      "pageHint": 21,
+      "paragraphs": [
+        "**ULP 评估**：浮点误差受多种因素影响，甚至在同一厂商不同代际的加速器之间也会存在差异。为了量化并缓解这些误差，我们==采用 ULP（Unit in the Last Place）作为指标，其中 ULP 误差用于衡量加速器 BF16 计算结果相对于 CPU FP32 真值的偏差==。ULP 误差为零表示精度完全准确，而数值越大则意味着精度越差。我们收集了训练中所使用的全部算子类型与形状，并对比其 ULP 误差。表 4 展示了两种方案下 GEMM 的 ULP 误差对比。",
+        "表 4：GEMM 精度对比（ULP）\n\n| 用例 (Case) | 输出形状 (Output Shape) | 数值范围 (Value Range) | 方案 1 最大值 (Max) | 方案 1 最小值 (Min) | 方案 2 最大值 (Max) | 方案 2 最小值 (Min) |\n| --- | --- | --- | --- | --- | --- | --- |\n| 1 | [1024,1536] | [-5,5] | 2292 | -568 | 112 | -100 |\n| 2 | [1024,576] | [-5,5] | 65362 | -82046 | 6.5 | -9 |\n| 3 | [1024,16384] | [-19,15] | 544 | -104 | 224 | -112 |\n| 4 | [1024,12288] | [-4,4] | 202 | -88 | 72 | -41 |\n| 5 | [1024,6144] | [-1,1] | 5376 | -1376 | 304 | -224 |\n| 6 | [1024,24576] | [-5,5] | 7200 | -510 | 104 | -294 |\n| 7 | [1024,131072] | [5,5] | 8128 | -6976 | 2528 | -368 |\n| 8 | [1024,6144] | [-1,1] | 5344 | -8064 | 80 | -258 |",
+        "**SDC 检测机制**：静默数据损坏（SDC）故障在大规模训练中通常难以避免，且会在没有任何系统告警的情况下篡改数据，从而严重损害模型性能。为此，我们==实现了一种高效的片上原位（in-place）算子重计算机制==。具体而言，我们发现 FlashAttention 梯度（FAG）的反向计算对 SDC 最为敏感，因为它同时混合了张量（tensor）计算与向量（vector）计算。重计算结果之间若出现按位差异，即表明存在潜在的 SDC 风险。这些检测计算被编排在计算流（compute stream）内部执行，且重计算间隔支持手动调节，从而能够在检测覆盖率与计算开销之间实现灵活权衡。",
+        "值得注意的是，算子精度控制虽然必要，但并不足以保证模型精度。==采用不同算子实现的实验可能在训练 loss 上仅表现出 $1\\text{e-}3 \\sim 1\\text{e-}4$ 以内的微小差异，但在基准测试（benchmarks）上的表现却可能出现超过 5 个百分点（pp）的波动==。如何低成本、高性价比地评估算子精度误差对模型性能的影响，仍然是一个有待解决的开放性挑战。"
+      ]
+    },
+    {
+      "heading": "5.2 面向确定性与性能的核函数优化 / Kernel Optimization for Determinism and Performance",
+      "pageHint": 21,
+      "paragraphs": [
+        "确定性是衡量计算正确性的黄金标准，能够将浮点误差从实验变量中彻底排除。然而，实现确定性往往会带来显著的性能开销。我们==通过核函数（kernel）重构解决这一问题，在 LongCat-Flash 的整个训练过程中保持了确定性的计算与通信==。",
+        "**确定性 FAG**：默认的 FAG 实现具有非确定性，因为 $dQ$、$dK$ 和 $dV$ 沿不同维度进行归约，而其中的原子加法（atomic addition）无法保证累加顺序。我们开发了一种高效的确定性 FAG 核函数，仅使用有限的额外工作空间（workspace）即可按确定性顺序对分块（tiles）进行累加。结合双缓冲流水线（double-buffer pipelining）、调优的分块调度策略以及负载均衡等协同优化，==我们的实现达到了原确定性版本 1.6 倍、非确定性版本 0.95 倍的性能==，在确定性与效率之间取得了良好平衡。",
+        "**确定性 ScatterAdd**：反向传播中的 ScatterAdd 对于梯度聚合至关重要，但存在输入与输出操作数数量不匹配的问题。默认实现强制在单个计算单元内串行执行，导致高达 50 倍的性能下降。我们==提出了一种分层归约（hierarchical reduction）算法，将梯度聚合并行化到所有可用处理器上，从而实现了与非确定性版本持平的性能==。",
+        "**优化的 Grouped GEMM**：鉴于 Grouped GEMM 相比稠密 GEMM 具有高计算量与低计算密度的特点，其性能显得尤为关键。我们通过以下方式对其进行优化：（1）采用双缓冲流水线，将计算、内存 I/O 与尾声操作（epilogue）相互重叠；（2）采用对角分块（diagonal tiling）以缓解 L2 缓存冲突；（3）通过限制计算单元数量来控制 HBM 带宽占用，使 Grouped GEMM 与 dispatch/combine 通信相互重叠。这些优化==相比默认版本取得了 5%–45% 的加速==。",
+        "**融合 GemmAdd**：$dw$ 计算在梯度累加阶段受限于内存带宽瓶颈。我们将 FP32 加法融合进 GEMM 的尾声阶段，避免了中间结果的写回操作，并将加法运算隐藏在分块 GEMM 流水线中。这显著降低了延迟，并消除了因将 BF16 数据写回 HBM 进行转换而导致的精度损失，==在融合 GroupedGemmAdd 基准测试上取得了 3.12 倍至 3.86 倍的加速==。",
+        "此外，我们还重新实现了受 I/O 限制的核函数（例如 MoE 层的 permute/unpermute），并集成了丢弃 token（drop-token）与零计算专家（zero-computation experts）处理等功能，从而同时确保了确定性与高性能。"
+      ]
+    },
+    {
+      "heading": "5.3 面向大规模训练的分布式策略 / Distributed Strategy for Large-scale Training",
+      "pageHint": 22,
+      "paragraphs": [
+        "该训练架构以专家并行组（Expert Parallelism Groups，EP）为核心，每个 EP 组包含 32 颗加速器。在一个 EP 组内，==注意力层采用上下文并行（CP=8）而非张量并行（TP）以最小化通信开销==，而 FFN 层则采用不使用 TP 的 EP 划分。多个 EP 组进一步沿流水线并行（PP）和数据并行（DP）维度进行扩展。",
+        "采用专家并行（EP）是为了降低包括权重和优化器状态在内的静态显存占用。然而，EP 天生会引入开销高昂的 dispatch 和 combine 通信操作。为缓解这一问题，==LongCat-Flash 采用了 ScMoE 结构，使单批次（single batch）内的 dispatch/combine 通信能够被更多的计算所掩盖==。此外，MoE 层沿 token 维度被划分为两个分块（chunk）。这些子分块实现了两个目标：（1）与稠密 FFN 计算重叠；（2）彼此之间相互重叠（见图 8）。",
+        "图 8：（a）两层典型 MoE 架构；（b）ScMoE 层；（c）带分块（Chunk）的 ScMoE 层。这些架构具有相同的总专家数与激活专家数。由于更多通信被计算所掩盖，带分块的 ScMoE 实现了最高的效率。",
+        "针对 dispatch/combine 通信，存在两种优化策略：（1）节点内与节点间采用流水线化的 all-gather/reduce-scatter 核函数；（2）优化的 all-to-all 核函数。原生的 all-to-all 会将本地数据量放大 top-k 倍，从而增加了每颗加速器 200Gb/s RDMA 网络上的传输流量。此外，由于拥塞控制不足，all-to-all 的性能表现也不够稳定。我们选择带确定性的流水线化 all-gather/reduce-scatter 作为主要方案；==在 ScMoE 架构下，未被计算掩盖的 dispatch/combine 通信时间占比从 25.3% 降至 8.4%==。",
+        "现有的流水线策略（例如 1F1B、交错式 1F1B（interleaved-1F1B）、Zero-bubble [Qi and Others, 2023]）在不同流水线阶段之间存在显存占用不均衡的问题。为此，我们采用了 V-ZB 算法 [Qi et al., 2024]，该算法能够平衡",
+        "图 9：重叠策略概览。",
+        "……各阶段的内存占用，并在 LongCat-Flash 的训练过程中将==峰值内存降至 60GB 以下==。此外，我们启用了来自零气泡（zero bubble）方案的后验证（post-validation）策略，实现了理论零气泡。一项关键改进是在优化器状态回滚期间，使用来自上一步的备份数据替代逆向计算操作，从而保持数值上的逐位对齐。"
+      ]
+    },
+    {
+      "heading": "5.4 可靠性与可观测性 / Reliability and Observability",
+      "pageHint": 23,
+      "paragraphs": [
+        "可靠性通过有效贡献于最终训练轨迹的时间比例（即“可用性”，Availability）来衡量，其中不可用时间包括故障恢复时间以及从上次检查点到故障发生期间浪费的时间。异步检查点机制将训练停顿缩短至 2∼4 秒，从而支持更高的保存频率并将故障导致的损失降至最低。结合在线关键日志过滤、优化的初始化流程以及全自动化处理，恢复时间缩短至 10 分钟以内。这些机制共同实现了 ==98.48% 的可用性，且全部 20 次故障均实现全自动处理==，无需人工干预。",
+        "可观测性将细粒度与粗粒度性能剖析（profiling）与指标监控平台相结合。细粒度的 PyTorch profiler 时间线支持分布式、并行感知的协同分析，用于识别流水线并行中的“气泡”以及各 rank 之间的通信等待。粗粒度监控则增加了低开销的运行时慢节点（straggler）分析。指标平台持续跟踪 loss、权重、梯度和激活值，以实现对模型状态的快速评估。"
+      ]
+    },
+    {
+      "heading": "6 推理与部署 / Inference and Deployment",
+      "pageHint": 23,
+      "paragraphs": [
+        "LongCat-Flash 采用了模型—系统协同设计（model-system co-design），这为其高吞吐与低延迟做出了重要贡献。本节聚焦于我们在其中一个部署集群上实施的推理优化，介绍如何同时提升系统吞吐量，并==在 H800 上将延迟显著降低至 100 TPS==。我们首先介绍与模型架构协同设计的并行推理架构；随后阐述量化与定制算子（custom kernel）等优化方法；最后展示我们的部署策略与性能结果。"
+      ]
+    },
+    {
+      "heading": "6.1 面向模型的推理优化 / Model-Specific Inference Optimization",
+      "pageHint": 23,
+      "paragraphs": [
+        "为构建高效的推理系统，必须解决两大核心挑战：（1）计算与通信编排，以及（2）KV cache 的 I/O 与存储。针对第一个挑战，现有方法通常在三种传统粒度上挖掘并行性：以 NanoFlow [Zhu et al., 2025] 为代表的算子级重叠、以 EPS-MoE [Qian et al., 2025] 为代表的专家级重叠，以及 DeepSeek-V3 TBO（Two Batch Overlap）[Team, 2025b] 所展示的层级重叠。LongCat-Flash 的 ScMoE 架构引入了第四个维度——==模块级重叠，为此我们设计了 SBO（Single Batch Overlap）调度策略==，以同时优化延迟与吞吐量。针对第二个挑战——KV cache 的 I/O 与存储——LongCat-Flash 通过注意力机制与 MTP 结构的架构创新来降低有效 I/O 开销。"
+      ]
+    },
+    {
+      "heading": "6.1.1 计算与通信编排 / Computation and Communication Orchestration",
+      "pageHint": 24,
+      "paragraphs": [
+        "LongCat-Flash 在结构上天然具备计算—通信重叠特性，这是在保持生成吞吐量的同时实现更低延迟的关键。我们精心设计了 Single Batch Overlap（SBO），这是一种利用模块级重叠的四阶段流水线执行方案，旨在充分释放 LongCat-Flash 的潜力，如图 9 所示。==SBO 与 TBO 的区别在于其在单个 batch 内部隐藏通信开销==。在 SBO 中，Stage 1 需要单独执行，因为 MLA 的输出将作为后续阶段的输入。在 Stage 2 中，我们将 all-to-all dispatch 与 Dense FFN 以及 Attn 0（QKV Projection）重叠执行；这一重叠至关重要，因为通信开销过大，促使我们对注意力过程进行了拆分。Stage 3 独立执行 MoE GEMM，该阶段的延迟将受益于宽 EP（wide EP）部署策略。在 Stage 4 中，我们将 Attn 1（Core Attention 与 Output Projection）和 Dense FFN 与 all-to-all combine 重叠执行。这种编排有效缓解了通信开销，确保了 LongCat-Flash 的高效推理。",
+        "此外，在宽 EP 部署方案下，ScMoE 架构可通过 GPUDirect RDMA [Choquette, 2022] 促进节点内 NVLink 带宽利用与节点间 RDMA 通信的重叠，从而提升整体带宽效率。ScMoE 中的 Dense FFN 具有相对较大的中间层维度（intermediate size），因此采用张量并行（TP）部署以最小化内存占用，这要求在 Dense FFN 前后分别执行 all-gather 和 reduce-scatter 通信。为降低该通信开销，我们开发了定制算子，并采用 TP2 或 TP4 替代 TP8。"
+      ]
+    },
+    {
+      "heading": "6.1.2 投机解码 / Speculative Decoding",
+      "pageHint": 24,
+      "paragraphs": [
+        "LongCat-Flash 采用 MTP 作为投机解码（Speculative Decoding）的草稿模型（draft model）。我们的优化框架源自对投机解码加速比公式的系统性拆解，如 Sadhukhan 等人 [2025] 所述：\n\n$$\\frac{T_{\\text{Avg}}^{\\text{SD}}}{T_T} = \\frac{1}{\\Omega(\\gamma, \\alpha)} \\left( \\frac{\\gamma \\cdot T_D}{T_T} + \\frac{T_V(\\gamma)}{T_T} \\right)$$\n\n其中，$T_{\\text{Avg}}^{\\text{SD}}$、$T_T$、$T_D$ 分别为投机解码、目标模型和草稿模型的每 token 期望延迟；$\\gamma$ 表示单次解码步中的草稿 token 数量；$\\Omega(\\gamma, \\alpha)$ 为给定步长 $\\gamma$ 与接受率 $\\alpha$ 下的期望接受长度；$T_V(\\gamma)$ 为目标验证的期望延迟。我们的方法重点针对以下三个关键因素：",
+        "• 期望接受长度 $\\Omega(\\gamma, \\alpha)$：该指标与草稿 token 的接受率 $\\alpha$ 呈正相关。为最大化接受率 $\\alpha$，我们采用了 MTP，在预训练后期集成单个 MTP 头（MTP head），在测试集上实现了==约 90% 的接受率==。",
+        "• 草稿与目标开销比 $\\frac{\\gamma \\cdot T_D}{T_T}$：该比值主要由目标模型与草稿模型两者的结构决定。正如 Liu 等人 [2024c] 所指出的，平衡草稿质量与速度至关重要。为在保持相近接受率的同时最小化生成开销，LongCat-Flash 采用了参数量更少的轻量级 MTP 架构。我们的实验（见表 5）表明，==MTP 头采用单个稠密层（Dense layer）可优化这一权衡，在延迟上优于 ScMoE 层==。",
+        "• 目标验证与解码开销比 $\\frac{T_V(\\gamma)}{T_T}$：为降低该比值，我们采用了 C2T [Huo et al., 2025] 方法，在验证前利用分类模型过滤掉不太可能被接受的 token。",
+        "表 5：在激活参数量为 6B 的模型上，不同 MTP 头结构在 MT-Bench 上的草稿 token 接受率，同时报告了 MTP 头参数量占主模型参数量的比例。\n\n| MTP 层 | 激活参数占比 | 接受率 $\\alpha$ |\n| :--- | :--- | :--- |\n| Dense layer | 1.41% | 92.1% |\n| ScMoE layer | 4.17% | 92.9% |"
+      ]
+    },
+    {
+      "heading": "6.1.3 减少 KV Cache / Reducing KV Cache",
+      "pageHint": 24,
+      "paragraphs": [
+        "为兼顾性能与效率，LongCat-Flash 在注意力机制中采用了 64 头的 MLA，在降低注意力组件计算负载的同时实现了卓越的 KV cache 压缩，从而减轻了存储与带宽压力。这一点对编排 LongCat-Flash 的流水线至关重要——如图 9 所示，该模型始终包含一段无法与通信重叠的注意力计算。具体而言，==MLA absorb 方法的类 MQA 结构在 m 维度（64 个头）上共享 KV，并与 WGMMA 指令的形状对齐，以实现最大化的硬件利用率==。"
+      ]
+    },
+    {
+      "heading": "6.2.1 最小化调度开销 / Minimize Schedule Overhead",
+      "pageHint": 25,
+      "paragraphs": [
+        "在 LLM 推理系统中，解码阶段可能因核函数启动开销（kernel launch overhead）而受限于启动瓶颈（launch-bound）。当引入投机解码（speculative decoding）时，这一问题会进一步加剧——尤其是在 LongCat-Flash 的轻量级 MTP 中，分别调度验证核函数与草稿前向传播（draft forward passes）会带来显著的额外开销。为缓解这一问题，==我们采用了 TVD 融合策略，将 Target 前向传播、Verification 与 Draft 前向传播融合至单个 CUDA graph 中==。",
+        "为进一步提升 GPU 利用率，我们实现了重叠调度器（overlapped scheduler）。然而，实验结果表明，LongCat-Flash 前向传播的低延迟特性使得单步预调度策略不足以完全消除调度开销。如图 10 所示，==我们引入了多步重叠调度器（multi-step overlapped scheduler），在单次调度迭代中即可为多个前向计算步启动核函数==。该方法能够将 CPU 调度与同步过程有效隐藏在 GPU 前向计算过程中，从而确保持续的 GPU 占用率。",
+        "图 10：多步重叠调度器（此处以 4 步为例）。",
+        "在多步重叠调度器中，我们需要在事先不知道此前迭代中投机解码接受长度（accept length）的情况下，为未来的多个计算步动态预分配 KV cache 槽位。一个关键问题在于，多步重叠调度是否会导致 KV cache 分配出现发散。我们以 $MTP = 1$ 且步数 $n = 4$ 为例进行说明。设 $R_i$ 表示 GPU 在第 $i$ 次迭代前向传播期间可用的 KV 条目数，因此 $R_0 = (MTP + 1) \\times n = 2n$。$U_{i,s} \\in [1, 2]$ 表示第 $i$ 次迭代中第 $s$ 步的接受长度，初始值为 $U_{-1,s} = 2$。随后，当 GPU 执行第 $i$ 次迭代的前向计算时，调度器根据第 $(i - 1)$ 次前向迭代中的接受长度，预分配第 $(i + 1)$ 次前向迭代所需的 KV cache 槽位，其中 $A_i$ 表示所分配的 KV cache 槽位数。形式化表达如下：\n$$A_i = \\sum_{s=0}^{n-1} U_{i-1,s}, \\quad i \\ge 0$$\n$$R_i = R_{i-1} - \\sum_{s=0}^{n-1} U_{i-1,s} + A_{i-1}, \\quad i \\ge 1$$\n通过数学归纳法，我们可得闭式表达式：\n$$R_i = 4n - \\sum_{s=0}^{n-1} U_{i-1,s}, \\quad i \\ge 1$$\n这意味着：\n$$R_i \\in [2n, 3n], \\quad i \\ge 1$$\n通过数学归纳法证明，==该机制即便在未知当前迭代接受长度的情况下也能确保下一迭代 KV cache 的安全分配，同时保证所分配 KV cache 规模的收敛性==。"
+      ]
+    },
+    {
+      "heading": "6.2.2 定制核函数 / Custom Kernel",
+      "pageHint": 25,
+      "paragraphs": [
+        "LLM 推理的自回归特性带来了截然不同的效率挑战。预填充（prefilling）阶段属于计算受限型（compute-bound），诸如 chunk-prefill [Agrawal et al., 2023] 等方法能够将数据规整化以实现最优处理。相比之下，解码阶段由于请求流量模式导致批大小（batch size）较小且不规则，往往受限于访存带宽（memory-bound），从而损害核函数性能。因此，针对这些特定场景进行优化对于最小化 Time-Per-Output-Token (TPOT) 至关重要。",
+        "**MoE GEMM**：DeepGEMM [Zhao et al., 2025a] 等现有库通常将模型权重映射为与 $k/n$ 维度对齐的右矩阵（即 $A \\times B = C$ 中的 $B$），而输入激活值则作为左矩阵映射到 $m/k$ 维度，其中 $m$ 表示 token 数量。这种传统方法在 token 数量低于 $m$ 维度 64 元素的最小粒度时需要进行填充（padding）。为解决这一低效问题，==我们利用 SwapAB [Dege et al., 2025] 技术，将权重作为左矩阵、激活值作为右矩阵，借助 $n$ 维度灵活的 8 元素粒度最大化张量核心（tensor core）利用率==。",
+        "**通信核函数（Communication Kernels）**：如图 9 所示，推理系统利用 NVLink Sharp 的硬件加速广播（`multimem.st`）和交换机内规约（in-switch reduction，`multimem.ld_reduce`）来最小化数据搬运和 SM 占用率。通过采用内联 PTX 汇编，reduce-scatter 与 all-gather 核函数实现了高效的数据传输。==这些核函数同时支持跨 GPU 的均匀与非均匀 token 分布，在 4KB 至 96MB 的消息尺寸范围内仅使用 4 个线程块（thread blocks）即全面超越了 NCCL [NVIDIA] 与 MSCCL++ [Shah et al., 2025]==。"
+      ]
+    },
+    {
+      "heading": "6.2.3 量化 / Quantization",
+      "pageHint": 26,
+      "paragraphs": [
+        "LongCat-Flash 采用了与 DeepSeek-V3 相同的量化方案，即细粒度分块量化（fine-grained block-wise quantization）：激活值按 $[1, 128]$ 分块，权重按 $[128, 128]$ 分块。此外，为实现最优的性能与精度权衡，我们基于两种方法应用了逐层混合精度量化：第一种方案沿用我们在 FPTQ [Li et al., 2023b] 和 Super-Expert [Su et al., 2025] 中的方法，我们观测到部分线性层（尤其是 Downproj）的输入激活值存在高达 $10^6$ 的极端幅值；第二种方案逐层计算分块 FP8 量化误差（包括相对误差与绝对误差），由此发现特定专家层存在显著的量化误差。==通过对这两种方案取交集，我们取得了显著的精度提升==。"
+      ]
+    },
+    {
+      "heading": "6.3.1 实测性能 / Measured Performance",
+      "pageHint": 26,
+      "paragraphs": [
+        "表 6：不同配置下 LongCat-Flash 的性能表现。",
+        "| 模型（Model） | 注意力格式（Attention） | 平均上下文长度（Avg Context） | Hopper GPU 数量（#Hopper GPUs） | TGS | TPS/u |\n| :--- | :--- | :--- | :--- | :--- | :--- |\n| DeepSeek-V3-profile | bf16 | 4096 | 128 | 2324 | 20 |\n| DeepSeek-V3-blog | bf16 | 4989 | 144 | 1850 | 20 ~22 |\n| LongCat-Flash | bf16 | 5000 | 128 | 3785 | 35 |\n| LongCat-Flash | bf16 | 5000 | 128 | 2205 | 68.9 |\n| LongCat-Flash | bf16 | 5000 | 128 | 804 | 100.5 |\n| LongCat-Flash | fp8 | 5000 | 128 | 4230 | 26.4 |\n| LongCat-Flash | fp8 | 8192 | 128 | 3240 | 33.8 |",
+        "为实现对预填充与解码阶段的独立优化，系统采用了 PD 分离（PD-Disaggregated）架构。该设计面临的一个关键挑战是将 KV cache 从预填充节点传输至解码节点的开销。为缓解这一问题，我们实现了逐层传输（layer-wise transmission），在高 QPS 负载下显著降低了 Time-To-First-Token (TTFT)。对于预填充和解码节点，最小部署单元由 2 个节点共 16 张 H800-80GB GPU 组成。同时，结合 DeepEP [Zhao et al., 2025b] 部署了大范围专家并行（wide EP），以最小化通信开销。此外，==我们对 DeepEP 和 EPLB（Expert Parallelism Load Balancer）进行了改造以支持零计算专家（zero-computation experts），从而无需通信即可直接获取零计算专家的输出==。",
+        "表 6 对比了 LongCat-Flash 与 DeepSeek-V3（其中 DeepSeek-V3-profile 源自 DeepSeek [2025a]，DeepSeek-V3-blog 源自 DeepSeek [2025b]）的吞吐量与延迟表现，其中 TGS（token per GPU per second）表示单设备生成吞吐量（数值越高代表成本越低），TPS/u（tokens per second per user）表示单用户的生成速度（数值越高越好）。测试期间采用给定序列长度下的稳态生成吞吐量进行计算。==LongCat-Flash 在不同序列长度下均实现了更高的生成吞吐量与更快的生成速度==。",
+        "在基于 ReACT [Yao et al., 2023] 模式的智能体（Agent）应用中，完成单次任务需要多轮模型交互，其中交互延迟直接影响用户体验。对典型 Agent 调用模式的分析表明，不同模型输出对生成速度有着差异化需求：\n- **推理内容（用户可见）**：包含思考过程与解释说明，需匹配人类阅读速度（约 20 tokens/s）。\n- **动作指令（用户不可见）**：如函数名和参数等结构化数据，通常为 30~100 tokens，但会直接影响工具调用的启动时间——因此要求尽可能高的生成速度。",
+        "针对这一场景，==LongCat-Flash 在动作指令上实现了接近 100 tokens/s 的生成速度。按单张 H800 GPU 每小时 \\$2 的成本估算，折合每百万输出 token 的价格为 \\$0.7==。这一性能将单轮工具调用延迟控制在 1 秒以内，从而显著提升了 Agent 应用的交互流畅度。"
+      ]
+    },
+    {
+      "heading": "6.3.2 理论性能 / Theoretical Performance",
+      "pageHint": 27,
+      "paragraphs": [
+        "图 9 表明，LongCat-Flash 的延迟主要由以下三个部分决定：\n- **MLA**：其耗时无法通过增加 EP 数量来降低。\n- **All-to-all dispatch/combine**：两者均受限于单设备批大小（batch size）与 topk。\n- **MoE**：在访存受限区间内，其耗时随 EP 数量的增加而减少。",
+        "假设 EP 数量为 128，DeepSeek-V3 和 LongCat-Flash 的 MLA 采用 DP，而 Qwen3-235B-A22B 由于拥有 4 个 kv heads，其 GQA 采用 TP4，且单设备批大小为 96。实际上，Qwen-235B-A22B 的 GQA 特性导致其 KV cache 显存占用较高，在现实中很难达到单卡 96 的批大小；此处假设其能够达到该数值，仅用于理论分析。正如 [Jiashi Li, 2025] 所指出的，FlashMLA 在 NVIDIA H800 SXM5 GPU 上最高可达 660 TFlops；Zhao et al. [2025b] 表明 DeepEP 带宽可达 40GB/s。我们的计算均采用了这两项指标。",
+        "假设单张 H800 的成本为每小时 \\$2。考虑 MTP=1 且接受率为 80% 的情况，我们可以计算出 DeepSeek-V3、Qwen3-235B-A22B 和 LongCat-Flash 单层中各模块的理论耗时与成本，如表 7 所示。对于原生不支持 MTP 的 Qwen3-235B-A22B，我们假设其采用了具有相近接受率的投机采样（speculative sampling）策略。",
+        "表 7：不同模型的理论解码耗时与成本。",
+        "| 模型（Model） | DeepSeek-V3 | Qwen3-235B-A22B | LongCat-Flash |\n| :--- | :--- | :--- | :--- |\n| MTP | w/ | w/o | w/ |\n| n_layer | 61 | 94 | 28 |\n| batch per device | 96 | 96 | 96 |\n| **单层各模块耗时（Time cost of different modules in one layer）** | | | |\n| attention | 471 us | 314 us | 264 us |\n| all-to-all dispatch | 275 us | 157 us | 236 us |\n| MoE | 77 us | 29 us | 60 us |\n| all-to-all combine | 551 us | 315 us | 472 us |\n| **TPOT 与价格（TPOT and Price）** | | | |\n| overlap strategy | TBO | TBO | SBO |\n| TPOT (ms) | 30 | 26.2 | 16 |\n| \\$/1M output token | 0.17 | 0.15 | 0.09 |",
+        "在该配置下，采用 SBO 的 LongCat-Flash 理论极限 TPOT 可表示为：\n$$\\text{TPL} = 264 + 236 + 60 + 472 = 1032\\ \\text{us},$$\n$$\\text{TPOT} = \\frac{28 \\times \\text{TPL}}{1000 \\times 1.8} \\approx 16\\ \\text{ms},$$\n其中 $\\text{TPL}$ 表示单层耗时。",
+        "==在批大小为 96 时，实测值约为 $\\text{TPOT} = 26\\ \\text{ms}$，达到理论值的约 61.5%，与 DeepSeek-V3（约 64%）相当==。实测值与理论速度之间的差距主要源于小算子（small operators）开销以及通信带宽损耗。",
+        "我们采用相同的方法计算了 DeepSeek-V3 和 Qwen3-235B-A22B 在 TBO 调度下的 TPOT 与生成成本的理论极限。从表 7 可以看出，通过模型与系统的协同设计，LongCat-Flash ==在吞吐量和延迟两方面均取得了显著的理论提升==。",
+        "此外，我们还观察到关于 LongCat-Flash 的两个关键洞见：（1）LongCat-Flash 不仅暴露出 all-to-all 通信和 MoE 计算，还暴露出一次 MLA 计算。因此，在相同的 batch size 下，LongCat-Flash 的单层耗时略长于 DeepSeek-V3；然而，得益于层数的大幅减少，LongCat-Flash ==实现了更低的整体延迟==。（2）LongCat-Flash 的第二个 MLA 被 all-to-all combine 通信所掩盖。这意味着在解码（decoding）阶段，LongCat-Flash 可以在一定程度上增加序列长度，而不会导致延迟大幅增加。"
+      ]
+    },
+    {
+      "heading": "7 结论 / Conclusion",
+      "pageHint": 28,
+      "paragraphs": [
+        "我们推出了 LongCat-Flash，==一款融合三项核心创新的 560B 参数量 MoE 模型==：（1）上下文感知的动态计算机制与快捷连接（shortcut-connection）MoE，在训练和推理阶段均实现了高效率；（2）确保大规模训练稳定性的集成策略；（3）多阶段训练流程，用于培养 LongCat-Flash 的智能体（agentic）能力，使其能够完成需要迭代推理与环境交互的复杂任务。通过将 LongCat-Flash 开源发布，我们旨在推动高效 MoE 架构、高质量数据策略以及智能体模型研发等方向的研究，促进大语言模型领域由社区驱动的创新。"
+      ]
+    },
+    {
+      "heading": "8 贡献 / Contributions",
+      "pageHint": 29,
+      "paragraphs": [
+        "作者名单按姓名字母顺序排列。姓名旁标有星号（*）表示已离开团队的成员。",
+        "Bayan, Bei Li, Bingye Lei, Bo Wang, Bolin Rong, Chao Wang, Chao Zhang, Chen Gao, Chen Zhang, Cheng Sun, Chengcheng Han, Chenguang Xi, Chi Zhang, Chong Peng, Chuan Qin, Chuyu Zhang, Cong Chen, Congkui Wang, Dan Ma, Daoru Pan, Defei Bu, Dengchang Zhao, Deyang Kong, Dishan Liu, Feiye Huo, Fengcun Li, Fubao Zhang, Gan Dong, Gang Liu, Gang Xu, Ge Li, Guoqiang Tan, Guoyuan Lin, Haihang Jing, Haomin Fu, Haonan Yan, Haoxing Wen, Haozhe Zhao, Hong Liu, Hongmei Shi*, Hongyan Hao, Hongyin Tang, Huantian Lv, Hui Su, Jiacheng Li, Jiahao Liu, Jiahuan Li, Jiajun Yang, Jiaming Wang, Jian Yang, Jianchao Tan, Jiaqi Sun, Jiaqi Zhang, Jiawei Fu, Jiawei Yang, Jiaxi Hu, Jiayu Qin, Jingang Wang, Jiyuan He, Jun Kuang, Junhui Mei, Kai Liang, Ke He, Kefeng Zhang, Keheng Wang, Keqing He*, Liang Gao, Liang Shi, Lianhui Ma, Lin Qiu, Lingbin Kong, Lingtong Si, Linkun Lyu, Linsen Guo, Liqi Yang, Lizhi Yan, Mai Xia, Man Gao, Manyuan Zhang, Meng Zhou, Mengxia Shen, Mingxiang Tuo, Mingyang Zhu, Peiguang Li, Peng Pei, Peng Zhao, Pengcheng Jia, Pingwei Sun, Qi Gu, Qianyun Li, Qingyuan Li*, Qiong Huang, Qiyuan Duan, Ran Meng, Rongxiang Weng, Ruichen Shao, Rumei Li, Shizhe Wu, Shuai Liang, Shuo Wang, Suogui Dang, Tao Fang, Tao Li, Tefeng Chen, Tianhao Bai, Tianhao Zhou, Tingwen Xie, Wei He, Wei Huang, Wei Liu, Wei Shi, Wei Wang, Wei Wu, Weikang Zhao, Wen Zan, Wenjie Shi, Xi Nan, Xi Su, Xiang Li, Xiang Mei, Xiangyang Ji, Xiangyu Xi, Xiangzhou Huang, Xianpeng Li, Xiao Fu, Xiao Liu, Xiao Wei, Xiaodong Cai, Xiaolong Chen, Xiaoqing Liu, Xiaotong Li, Xiaowei Shi, Xiaoyu Li, Xili Wang, Xin Chen, Xing Hu, Xingyu Miao, Xinyan He, Xuemiao Zhang, Xueyuan Hao, Xuezhi Cao, Xunliang Cai, Xurui Yang, Yan Feng, Yang Bai, Yang Chen, Yang Yang, Yaqi Huo, Yerui Sun, Yifan Lu, Yifan Zhang, Yipeng Zang, Yitao Zhai, Yiyang Li, Yongjing Yin, Yongkang Lv, Yongwei Zhou, Yu Yang, Yuchen Xie, Yueqing Sun, Yuewen Zheng, Yuhua Wei, Yulei Qian, Yunfan Liang, Yunfang Tai, Yunke Zhao, Zeyang Yu, Zhao Zhang, Zhaohua Yang, Zhenchao Zhang, Zhikang Xia, Zhiye Zou, Zhizhao Zeng, Zhongda Su, Zhuofan Chen, Zijian Zhang, Ziwen Wang, Zixu Jiang, Zizhe Zhao, Zongyu Wang, Zunhai Su*"
+      ]
+    }
+  ]
+}

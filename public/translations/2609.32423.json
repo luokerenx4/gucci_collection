@@ -1,0 +1,175 @@
+{
+  "id": "2609.32423",
+  "titleZh": "PluginRSI：基于可复用插件的智能体 Harness 递归改进",
+  "takeaways": [
+    "提出 ==PluginRSI==，将智能体 Harness 参数化为可独立演化的==原子插件集==与工作流，打破整体重写的耦合限制。",
+    "每轮通过==并行插件变异==扩充共享插件库并借助==工作流重组==合成新架构，在更少采样下实现更高收敛。",
+    "在 SWE-bench 上超越 Meta-Harness ==6–10 个百分点==（达 69.00%），且==跨模型迁移优势稳固==。"
+  ],
+  "bodyPages": 10,
+  "fullText": true,
+  "sections": [
+    {
+      "heading": "标题与摘要 / Title & Abstract",
+      "pageHint": 1,
+      "paragraphs": [
+        "**PluginRSI：基于可复用插件的智能体 Harness 递归改进（PluginRSI: Recursive Improvement of Agent Harnesses with Reusable Plugins）**\n作者：Yaorui Shi$^{1,2}$, Yuchun Miao$^{2,3}$, Yuxin Chen$^{2,4}$, Jiayuan Zhang$^2$, Yueqing Sun$^2$, Xierui Song$^{2,\\dagger}$, Xiang Wang$^1$, An Zhang$^{1,\\dagger}$\n单位：$^1$ 中国科学技术大学（University of Science and Technology of China），$^2$ 美团（Meituan），$^3$ 武汉大学（Wuhan University），$^4$ 新加坡国立大学（National University of Singapore）\n通讯作者（$\\dagger$）：guqi03@meituan.com，an zhang@ustc.edu.cn\n日期：2026 年 10 月 20 日 | 主页：https://syr-cn.github.io/PluginRSI/ | 代码：https://github.com/syr-cn/PluginRSI\n“万物皆插件（Everything is a plugin）。”—— DeepSeek Harness",
+        "**摘要（Abstract）**：围绕语言模型的 Harness 是决定智能体性能的核心因素。现有方法通常通过搜索完整程序来优化 Harness，这使得其中的单个机制难以被隔离和复用。我们提出了 PluginRSI，==将 Harness 表示为原子化插件的组合，并围绕这些插件组织 Harness 的演化==。各个插件独立改进并积累在一个共享插件库中，随后在每次迭代中重新组合为新的 Harness。在软件工程、命令行交互以及问答任务上，PluginRSI 均优于现有的 Harness 优化方法。所得的 Harness 在无需进一步优化的情况下迁移到其他求解模型（solver models）时，依然保持其性能优势。演化形成的插件库还能加速从初始 Harness 出发的后续优化，从而在未见过的新任务上实现更快且更高水平的收敛。这些结果表明，==积累可复用的机制为持续改进 Harness 提供了有效基础==。"
+      ]
+    },
+    {
+      "heading": "1 引言 / Introduction",
+      "pageHint": 1,
+      "paragraphs": [
+        "递归自我改进（recursive self-improvement）旨在让大语言模型（LLM）智能体在持续运行的过程中变得愈发强大（Liu et al., 2026a; Ren et al., 2026; Duan et al., 2026）。这种改进既可以来自底层模型参数的更新，也可以来自对 Harness 的优化——Harness 负责组织工具、角色和技能（skills）等智能体交互机制（Zhang et al., 2024; Meng et al., 2026; Ma et al., 2026）。Harness 优化追求的是后者，==它使智能体行为能够在无需承担权重更新训练成本的情况下得到调整==（Ning et al., 2026; Pan et al., 2026）。现代 Harness 利用插件系统将新机制实现为独立且可复用的组件，从而支持持续改进（DeepSeek-AI, 2026; Anthropic, 2025; OpenAI, 2026a）。",
+        "近期研究通过基于执行反馈迭代重写 Harness 实现，来探索递归 Harness 优化（Hu et al., 2025; Zhang et al., 2025; 2026b; Lee et al., 2026; Lin et al., 2026a; Karten et al., 2026; Zhang et al., 2026a）。尽管这一思路具有一定成效，但迭代重写 Harness 面临两个局限性。第一，它限制了对新机制的探索。多种机制耦合在 Harness 实现内部，使得独立探索新机制并将其收益整合进 Harness 变得困难；因此，优化过程可能会反复收敛到相似的设计。第二，==有价值的机制难以被保留和复用==。整体重写可能会覆盖掉有效的局部机制，从而阻碍改进成果在迭代过程中积累为可复用的经验。总之，这两个局限性通过限制机制发现和可复用机制的积累，阻碍了持续改进。",
+        "图 1：Harness 优化范式对比。(a) 先前方法将完整的 Harness $H_t$ 作为修改对象。(b) PluginRSI 探索对插件参数化 Harness 的递归优化，其中每个插件封装了一个可被积累和复用的独立机制。",
+        "我们认为，Harness 的演化应当围绕发现新机制并在不同候选方案间复用这些机制来展开，而不是反复重写 Harness 实现。受此启发，我们研究了==插件参数化 Harness（plugin-parameterized harnesses）的递归优化==。如图 1 所示，插件参数化 Harness 将各个机制封装为具有标准化接口的插件。这种形式化设计使得单个机制能够在保持 Harness 其余部分不变的前提下进行开发并评估其贡献。一个共享插件库会保留在实证中表现出益处的实现，使得优化过程中发现的机制能够不断积累，并被复用来构建后续的 Harness 候选方案。",
+        "为此，我们提出了 PluginRSI，一种通过积累和复用插件实现 Harness 递归改进的算法。PluginRSI 配备了一个共享插件库，用于将有益的 Harness 设计机制作为插件积累下来。每个 Harness 由从该插件库中抽取的一组插件以及负责协调它们执行的工作流（workflow）构成。每次优化迭代首先进行==插件变异（plugin mutation）==步骤：在保持其余 Harness 固定不变的同时，由执行反馈指导对候选 Harness 所使用插件的修改，从而探索新机制。能够提升 Harness 性能的插件变体将被添加到插件库中。随后，==Harness 重组（harness recomposition）==会从更新后的插件库中选择插件并修订工作流，在早期迭代所发现机制的基础上组装出新的 Harness 候选方案。",
+        "我们在软件工程、命令行交互和问答任务上对 PluginRSI 进行了评估。在这些设定下，PluginRSI 均优于基线方法。在 SWE-bench Verified 基准上，跨越两种优化骨干模型，PluginRSI 相比 Meta-Harness 将留出集解决率（held-out resolve rates）提升了 ==6–10 个百分点==。所得 Harness 在无需进一步优化的情况下跨求解模型迁移时仍能保持其优势。优化曲线表明，PluginRSI 仅需更少的求解器采样（solver rollouts）即可找到强大的 Harness。消融实验证明了插件变异与 Harness 重组两者的贡献，且即使在没有初始插件库的情况下依然保持强劲性能。积累的插件能够以紧凑的工作流支撑规模更大的 Harness 实现，并加速后续优化：==从初始 Harness 出发复用演化后的插件库，在仅经过两步演化后即可达到 69% 的留出集解决率==，而未复用时则为 65%。"
+      ]
+    },
+    {
+      "heading": "2 问题定义 — 2.1 优化目标 / Problem Formulation: Optimization Objective",
+      "pageHint": 2,
+      "paragraphs": [
+        "Harness 通过定义和协调工具、技能及其他机制，规定了智能体如何与其环境进行交互。Harness $H$ 与策略模型 $\\Theta$ 共同定义了一个智能体 $\\Phi(\\cdot \\mid H, \\Theta)$。给定从任务分布 $\\mathcal{D}$ 中采样的任务 $x$，智能体生成一条轨迹 $\\tau \\sim \\Phi(\\cdot \\mid x, H, \\Theta)$，其表现由奖励函数 $r(\\tau, x)$ 进行评估。我们将 Harness 的期望奖励定义为\n$$J(H) = \\mathbb{E}_{x \\sim \\mathcal{D},\\, \\tau \\sim \\Phi(\\cdot \\mid x, H, \\Theta)}[r(\\tau, x)]. \\quad (1)$$\nHarness 优化旨在==在保持策略模型 $\\Theta$ 固定的同时==，寻找一个最大化式 (1) 的 Harness $H^\\star \\in \\arg\\max_H J(H)$。"
+      ]
+    },
+    {
+      "heading": "2.2 递归 Harness 优化 / Recursive Harness Optimization",
+      "pageHint": 3,
+      "paragraphs": [
+        "递归 Harness 优化利用先前已评估 Harness 的反馈来指导新候选方案的构建。一个独立的提议智能体（proposer agent）$\\Phi_{\\text{proposer}}$ 负责检查候选方案的实现及其执行轨迹，审视智能体的行为，并提出新的候选方案。在整个搜索过程中，策略模型 $\\Theta$ 和提议器 $\\Phi_{\\text{proposer}}$ 均保持固定。",
+        "搜索从初始 Harness $H_0$ 开始。我们考虑这样一种搜索过程：在迭代 $t$ 时，提议器基于此前的最佳 Harness 及其反馈生成一个新的候选方案：\n$$H_t \\sim \\Phi_{\\text{proposer}}\\left(\\cdot \\mid \\widehat{H}_t, \\mathcal{T}_{\\widehat{H}_t}\\right), \\quad (2)$$\n其中 $\\widehat{H}_t \\in \\arg\\max_{H \\in \\{H_i\\}_{i=0}^{t-1}} J(H)$ 是迄今为止找到的最佳 Harness，$\\mathcal{T}_{\\widehat{H}_t}$ 表示为 $\\widehat{H}_t$ 收集的执行轨迹。随后，由所提议 Harness 定义的智能体 $\\Phi(\\cdot \\mid H_t, \\Theta)$ 在从 $\\mathcal{D}$ 采样的任务上进行评估，为后续迭代产生奖励和轨迹。经过 $T$ 次迭代后，==搜索返回 $H^* \\in \\arg\\max_{H \\in \\{H_i\\}_{i=0}^{T}} J(H)$==。"
+      ]
+    },
+    {
+      "heading": "3 PluginRSI：面向插件的 Harness 优化 / PluginRSI: Plugin-Oriented Harness Optimization",
+      "pageHint": 3,
+      "paragraphs": [
+        "图 2：PluginRSI 概览。(1) 插件变异在保持 Harness 其余部分不变的同时，并行探索单个插件的改动。(2) Harness 重组从更新后的插件库中选择插件并修订工作流，以构建新的 Harness 候选方案。",
+        "我们提出了 PluginRSI，一种在插件参数化 Harness 上运行的递归 Harness 优化算法。该算法通过插件实现以及协调这些插件的工作流来表示一个 Harness，==同时维护一个跨迭代保留有益实现的共享插件库（§3.1）==。",
+        "PluginRSI 的优化循环将在 §3.2.1 中描述，并在图 2 中予以展示。在每次迭代中，PluginRSI 首先通过插件变异探索新机制：选定单个插件进行变异并评估，同时保持 Harness 的其余部分固定不变（§3.2.2）。能够带来实证收益的插件变体将被积累到共享插件库中。随后，==算法执行 Harness 重组，从更新后的插件库中选择插件并修订协调它们的工作流，以探索新的 Harness 设计（§3.2.3）==。"
+      ]
+    },
+    {
+      "heading": "3.1 插件参数化 Harness / Plugin-Parameterized Harnesses",
+      "pageHint": 3,
+      "paragraphs": [
+        "插件 $p$ 是通过标准化接口暴露出来的 Harness 机制的可执行实现。==该接口将机制的实现与调用……==（原文第 3 页在此处截断，后接第 4 页）",
+        "……它。在 PluginRSI 中，每个插件由两部分组成：(1) 一份 YAML 规范，用于定义其接口及相关配置，包括输入与输出模式（schema）、提示词、评分准则（rubrics）和元数据；以及 (2) 一份用 Python 代码编写的可执行实现。关于规范模式的更多细节见附录 J。",
+        "基于这一抽象，我们将插件参数化的智能体框架（harness）表示为 $H = H(W, P)$，其中 $P$ 表示所选插件的集合，$W$ 表示工作流（workflow）。$P$ 中的插件依据模式规范实现智能体的角色、工具、技能与记忆机制。工作流 $W$ 决定何时调用这些插件，以及如何在后续交互中使用它们的输出。==函数 $H$ 是一个确定性程序，负责将 $W$ 与 $P$ 编译为可执行的智能体框架。==",
+        "这一表示方式支持两种互补的优化操作。首先，可以在保持工作流和其余插件不变的情况下，发现或改进单个插件的实现。其次，可以从插件库中选择插件，并修订工作流以协调它们的执行。这两种操作分别对应 PluginRSI 的==插件变异（plugin mutation）与框架重组（harness recomposition）阶段==，详见第 3.2 节（§3.2）。"
+      ]
+    },
+    {
+      "heading": "3.2.1 初始化与概述 / Initialization and Overview",
+      "pageHint": 4,
+      "paragraphs": [
+        "搜索从初始框架 $H = H_0 = H(W_0, P_0)$ 和插件库 $L$ 出发，其中 $P_0 \\subseteq L$。框架 $H$ 会在验证任务集 $D_{\\text{val}}$ 上进行迭代评估，所得分数与执行轨迹将被用于分析并提出新的框架 $H'$。其中，$D_{\\text{val}}$ 与 $D_{\\text{test}}$ 是从任务分布 $D$ 中抽取的互不相交的验证集与测试集，且 $D_{\\text{test}}$ 作为留出（held-out）测试集，不参与优化过程。",
+        "每次迭代包含两个阶段。插件变异阶段探索对单个插件的修改，并将有益的实现添加到 $L$ 中。随后，==框架重组阶段从更新后的插件库中挑选插件并修订工作流，以构建新的候选框架==。经过 $T$ 轮迭代后，算法返回在 $D_{\\text{val}}$ 上表现最佳的框架。算法 1 总结了这一过程。"
+      ]
+    },
+    {
+      "heading": "3.2.2 插件变异 / Plugin Mutation",
+      "pageHint": 4,
+      "paragraphs": [
+        "插件变异利用执行反馈来指导对当前框架中单个机制的修改。在每次迭代中，我们从 $H$ 并行生成 $N$ 个变异候选方案，每个候选方案均使用从 $D_{\\text{val}}$ 中单独采样的包含 $b$ 个任务的小批次（minibatch）$M$。根据当前框架最近一次的评估结果，==每个小批次包含数量相等的已正确解决与未正确解决的任务==。对小批次进行独立采样能够提供多样化的执行反馈，从而鼓励对不同机制的探索。",
+        "对于每个小批次，提议智能体（proposer agent）会检查 $H$ 及其在该小批次上的执行反馈，从中选择一个插件 $p_i \\in P$ 并生成修改后的实现 $p'_i$。修改后的插件替换 $p_i$，而工作流与其余插件保持不变。所得的插件集合与未改动的工作流共同编译，得到 $H_i = H(W, (P \\setminus \\{p_i\\}) \\cup \\{p'_i\\})$。我们在对应的小批次上评估 $H_i$，并与 $H$ 在同一小批次上的得分进行比较。==具有实证提升的插件变体将被添加到插件库 $L$ 中==。"
+      ]
+    },
+    {
+      "heading": "3.2.3 框架重组 / Harness Recomposition",
+      "pageHint": 4,
+      "paragraphs": [
+        "框架重组利用插件库 $L$ 中积累的实现来探索新的框架设计。该过程允许插件选择集合 $P$ 与工作流 $W$ 同时发生变化。",
+        "在此阶段，提议智能体检查此前框架的执行反馈以及变异结果。这些对比分析会指导其从更新后的插件库中挑选包含极具潜力实现的插件集合 $P' \\subseteq L$。同时，==提议智能体还将工作流从 $W \\to W'$ 进行修订，以改进插件之间的协同，包括它们的调用时机与信息流转方式==。随后，新的候选框架被编译为 $H' = H(W', P')$，并在 $D_{\\text{val}}$ 上进行评估。"
+      ]
+    },
+    {
+      "heading": "算法 1：PluginRSI：面向插件的框架优化 / Algorithm 1 PluginRSI: Plugin-Oriented Harness Optimization",
+      "pageHint": 5,
+      "paragraphs": [
+        "**输入（Require）：** 初始框架 $H_0 = H(W_0, P_0)$，提议智能体 $\\Phi_{\\text{proposer}}$，验证任务集 $D_{\\text{val}}$；小批次大小 $b$，迭代轮数 $T$，每轮变异候选数 $N$\n**输出（Ensure）：** 优化后的框架 $H^*$",
+        "1: 初始化插件库 $L$ 以及当前最优框架 $(H, W, P) \\leftarrow (H_0, W_0, P_0)$\n2: 评估初始框架：$(S[H], T_H) \\leftarrow \\text{Evaluate}(H, D_{\\text{val}})$\n3: for $t = 1, \\dots, T$ do\n4:   // 步骤 1：插件变异（Plugin Mutation）\n5:   for $i = 1, \\dots, N$ 并行执行 do   ▷ 在不同子集上进行并行探索\n6:     $M \\leftarrow$ 从 $D_{\\text{val}}$ 中采样的包含 $b$ 个任务的均衡小批次\n7:     收集 $H$ 在 $M$ 上的得分 $S_M[H]$ 与执行轨迹 $T_{H, M}$\n8:     $\\Phi_{\\text{proposer}}$ 选择并变异插件 $p_i \\to p'_i$\n9:     $H_i \\leftarrow H(W, (P \\setminus \\{p_i\\}) \\cup \\{p'_i\\})$   ▷ 使用变异后的插件重新编译\n10:    收集 $H_i$ 在 $M$ 上的得分 $S_M[H_i]$ 与执行轨迹 $T_{H_i, M}$\n11:    将每个满足 $S_M[H_i] > S_M[H]$ 的 $p'_i$ 添加到 $L$   ▷ 积累有益插件\n12:  end for\n13:  // 步骤 2：框架重组（Harness Recomposition）\n14:  $\\Phi_{\\text{proposer}}$ 修订工作流 $W \\to W'$ 并选择插件集合 $P' \\subseteq L$\n15:  $H' \\leftarrow H(W', P')$   ▷ 使用新工作流与插件重新编译\n16:  在 $D_{\\text{val}}$ 上评估 $H'$ 以获得 $(S[H'], T_{H'})$\n17:  if $S[H'] > S[H]$ then\n18:    $(H, W, P) \\leftarrow (H', W', P')$\n19:  end if\n20: end for\n21: return $H$"
+      ]
+    },
+    {
+      "heading": "4.1 实验设置 / Experimental Setup",
+      "pageHint": 5,
+      "paragraphs": [
+        "**基准与实验协议（Benchmarks and protocol）。** 我们在以下任务上进行评估：来自 SWE-bench Verified (Chowdhury et al., 2024) 的软件工程任务；来自 Terminal-Bench-2.1 (Merrill et al., 2026) 的命令行交互任务；以及来自 SuperGPQA (Du et al., 2026a)、SciCite (Cohan et al., 2019)、FinanceQA (Mateega et al., 2025)、FrontierScience (Wang et al., 2026) 和 OlympiadBench (He et al., 2024) 的问答（QA）任务。==我们将 SWE-bench Verified 划分为 400 个留内（held-in）任务和 100 个留出（held-out）任务，将 Terminal-Bench-2.1 划分为 59 个留内任务和 30 个留出任务==，详见附录 I。对于 QA 任务，我们使用随机种子 50 从八个领域中各采样 50 个任务；我们在来自 Olympiad-Math、SciCite 和 SuperGPQA-Economics 的 150 个任务上进行优化，并在其余五个领域上进行评估。对于每种优化方法，我们选择留内得分最高的框架并将其固定用于后续评估。我们报告 SWE-bench 和 Terminal-Bench 的解决率（%），以及 QA 任务的准确率。",
+        "**基座模型（Backbone models）。** 我们分别以 GPT-5.6 Terra (OpenAI, 2026b) 和 Kimi-K3 (Team et al., 2026) 作为提议模型（proposer），对 SWE-Bench Verified 框架进行优化；在 Terminal-Bench 和 QA 任务中，我们使用 Kimi-K3 作为求解模型（solver）。随后，==我们在三个不同的基座模型——GPT-5.6 Terra、Kimi-K3 和 GLM-5.2 (Zeng et al., 2026) 上进行评估，以衡量跨模型泛化效用==。默认情况下，提议模型的推理强度（reasoning effort）设为 `xhigh`，求解模型设为 `none`。我们还在其他求解基座模型上评估每个选定的框架，同时保持其工作流与插件不变。完整模型配置见附录 E。",
+        "**基线方法（Baselines）。** 我们将所提方法与两类方法进行比较。(1) 专家手工设计的框架，包括在零样本（zero-shot）和少样本（few-shot）设置下遵循“推理—行动（reasoning–acting）”循环的 ReAct (Yao et al., 2023)，以及在上下文剧本（context playbook）中积累经验的 ACE (Zhang et al., 2026d)。(2) 自动优化的框架，包括在提示词层面执行反思演化的 GEPA (Agrawal et al., 2026b)，以及==在完整框架实现空间中进行搜索的 Darwin-Godel Machine (DGM) (Zhang et al., 2026b) 和 Meta-Harness (Lee et al., 2026)==。所有方法共享相同的任务划分、API 端点及环境沙箱。",
+        "表 1：在 SWE-bench Verified（Chowdhury et al., 2024）上的对比结果。Harness 在 400 个留入（held-in）任务上进行优化与筛选，随后固定下来并在多个求解器骨干模型上进行评估。表中数值为解决率（%）。† 标记用于 Harness 筛选的得分。加粗表示每种优化设定下各列的最优结果。",
+        "| 方法（Method） | 留入集 Held-In (400): GPT-5.6 Terra | 留入集 Held-In (400): Kimi-K3 | 留入集 Held-In (400): GLM-5.2 | 留出集 Held-Out (100): GPT-5.6 Terra | 留出集 Held-Out (100): Kimi-K3 | 留出集 Held-Out (100): GLM-5.2 |\n| --- | :---: | :---: | :---: | :---: | :---: | :---: |\n| **专家手工设计的 Harness（Expert-Curated Harnesses）** | | | | | | |\n| ReAct (Zero-Shot) | 38.25 | 41.00 | 37.75 | 39.00 | 41.00 | 41.00 |\n| ReAct (Few-Shot) | 52.50 | 44.25 | 38.25 | 55.00 | 47.00 | 41.00 |\n| ACE | 46.75 | 41.00 | 30.25 | 43.00 | 37.00 | 31.00 |\n| **基于 GPT-5.6 Terra 自动优化的 Harness（Automatically Optimized Harnesses w/ GPT-5.6 Terra）** | | | | | | |\n| GEPA | 50.50 † | 42.50 | 39.25 | 51.00 | 44.00 | 48.00 |\n| DGM | 49.00 † | 42.00 | 37.25 | 50.00 | 51.00 | 43.00 |\n| Meta-Harness | 54.50 † | 54.00 | 45.25 | 55.00 | 53.00 | 44.00 |\n| PluginRSI | 58.50 † | 60.50 | 48.00 | 65.00 | 60.00 | 52.00 |\n| **基于 Kimi-K3 自动优化的 Harness（Automatically Optimized Harnesses w/ Kimi-K3）** | | | | | | |\n| GEPA | 55.00 | 61.00 † | 47.00 | 61.00 | 62.00 | 52.00 |\n| DGM | 57.75 | 58.00 † | 50.00 | 58.00 | 55.00 | 51.00 |\n| Meta-Harness | 58.25 | 64.25 † | 59.75 | 60.00 | 63.00 | 59.00 |\n| PluginRSI | 58.00 | 66.75 † | 59.50 | 64.00 | 69.00 | 64.00 |",
+        "表 3：问答（QA）基准测试上的结果。我们在来自三个留入（held-in）领域的 150 个任务上优化 Harness。优化与评估均在 Kimi-K3 上进行。表中数值为保留 3 位小数的准确率。加粗表示最优结果。",
+        "| 方法（Method） | 留入集 Held-In (150): Math | 留入集 Held-In (150): SciCite | 留入集 Held-In (150): Eco | 留入集 Held-In (150): Avg. | 留出集 Held-Out (250): Fin | 留出集 Held-Out (250): FS | 留出集 Held-Out (250): Physics | 留出集 Held-Out (250): Law | 留出集 Held-Out (250): Med | 留出集 Held-Out (250): Avg. | 总体 Overall |\n| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| ReAct | 0.480 | 0.540 | 0.420 | 0.480 | 0.280 | 0.620 | 0.140 | 0.320 | 0.300 | 0.332 | 0.388 |\n| GEPA | 0.680 | 0.640 | 0.580 | 0.633 | 0.380 | 0.660 | 0.200 | 0.620 | 0.500 | 0.472 | 0.533 |\n| Meta-Harness | 0.780 | 0.680 | 0.800 | 0.753 | 0.480 | 0.740 | 0.280 | 0.800 | 0.540 | 0.568 | 0.638 |\n| PluginRSI | 0.880 | 0.780 | 0.800 | 0.820 | 0.560 | 0.720 | 0.280 | 0.820 | 0.560 | 0.588 | 0.675 |"
+      ]
+    },
+    {
+      "heading": "4.2 主要结果 / Main Results",
+      "pageHint": 6,
+      "paragraphs": [
+        "**SWE-bench Verified 上的结果。** 表 1 显示，PluginRSI 在两种优化骨干模型下均提升了性能。对于分别使用 GPT 和 Kimi 优化的 Harness，我们均观察到了更高的留入（held-in）结果。==在 GPT-5.6 Terra 和 Kimi-K3 上，它分别取得了 65.00% 和 69.00% 的留出（held-out）解决率，分别超出最佳基线 10.00 和 6.00 个百分点==。这些增益大于相应的 4.00 和 2.50 个百分点的留入增益。因此，所发现的改进在用于 Harness 筛选的任务之外依然保持有效。",
+        "表 2：使用 Kimi-K3 在 Terminal-Bench-2.1 上的结果。表中数值为解决率（%）。加粗表示各列的最优结果。",
+        "| 方法（Method） | 留入集 Held-In (59) | 留出集 Held-Out (30) |\n| --- | :---: | :---: |\n| ReAct (Zero-Shot) | 47.5 | 50.0 |\n| ACE | 54.2 | 56.7 |\n| GEPA | 57.6 | 63.3 |\n| DGM | 57.6 | 60.0 |\n| Meta-Harness | 64.4 | 66.7 |\n| PluginRSI | 69.5 | 73.3 |",
+        "**跨骨干模型的迁移。** ==优化后的 Harness 在无需进一步优化的情况下迁移到其他求解器模型时，依然保持其优势==。使用 GPT-5.6 Terra 优化的 Harness 在 Kimi-K3 和 GLM-5.2 上分别取得了 60.00% 和 52.00% 的留出解决率，超出最强基线 7.00 和 4.00 个百分点。使用 Kimi-K3 优化的 Harness 在 GPT-5.6 Terra 和 GLM-5.2 上均取得了 64.00% 的解决率，相比最强基线分别提升了 3.00 和 5.00 个百分点。在一些留入集的跨模型评估中，我们也观察到相对于基线方法存在轻微的性能下降，例如 58.00% 对比此前最佳的 58.25%，其中性能差距仍然很小。我们将这些视为相当的结果。",
+        "图 3：优化动态。最优留入（held-in）Harness 的留入与留出解决率随累计求解器 rollout 次数的变化情况。PluginRSI 以更少的求解器 rollout 次数产生了性能更高的 Harness，并且留入性能与留出得分的一致性更好。",
+        "**Terminal-Bench 上的结果。** 表 2 表明，这些收益同样扩展到了命令行交互任务。在 Kimi-K3 上，==PluginRSI 在留入任务上达到 69.5%，在留出任务上达到 73.3%==，而 Meta-Harness 分别为 64.4% 和 66.7%。留出任务上的改进幅度更大。",
+        "**QA 基准测试上的结果。** 表 3 展示了相关结果。Math 和 Physics 来自 OlympiadBench（He et al., 2024）；Eco(nomics)、Law 和 Med(icine) 来自 SuperGPQA（Du et al., 2026a）。FS 代表 FrontierScience（Wang et al., 2026），Fin 代表 FinanceQA（Mateega et al., 2025）。相比基线方法，==PluginRSI 将留入准确率从 0.753 提升至 0.820，将总体准确率从 0.638 提升至 0.675==。留出准确率的提升相对温和，从 0.568 提升至 0.588。鉴于不同 QA 领域之间的重叠度有限（不同领域需要不同的专门化策略），留出增益较小符合预期。例如，为数学推理发现的策略可能无法直接迁移到法律问题上。",
+        "**观察 1（Obs. 1）：** ==PluginRSI 在不同任务设定下均提升了 Harness 性能。其优势在跨求解器模型时得以保留，并且在未见过的相似任务上提升更为显著==。"
+      ]
+    },
+    {
+      "heading": "4.3 优化动态 / Optimization Dynamics",
+      "pageHint": 7,
+      "paragraphs": [
+        "我们考察了 PluginRSI 提升 Harness 性能的效率。图 3 使用 GPT-5.6 Terra 将 PluginRSI 与 Meta-Harness 进行了对比。我们绘制了最优留入得分以及对应 Harness 的留出得分随累计求解器 rollout 次数的变化曲线。由于插件变异阶段会引入额外开销，为保证公平比较，横轴采用求解器 rollout 次数。附录 L 提供了 token 成本分析。",
+        "==PluginRSI 迅速达到了 Meta-Harness 在所评估预算内未能企及的留入解决率==。在留入任务上表现更好的 Harness 在留出任务上同样有所提升，在早期获得增益后，后续迭代中还会进一步改进。Meta-Harness 在留入任务上的提升较为平缓，而其留出性能则出现波动，且在优化结束时仍处于较低水平。",
+        "**观察 2（Obs. 2）：** ==PluginRSI 以更少的求解器 rollout 次数找到了性能更高的 Harness，且留入性能的提升伴随着留出增益==。"
+      ]
+    },
+    {
+      "heading": "4.4 消融实验 / Ablation Study",
+      "pageHint": 7,
+      "paragraphs": [
+        "我们考察了插件库以及两个优化阶段各自的贡献。表 4 报告了在 Kimi-K3 下进行优化并迁移到 GPT-5.6 Terra 和 GLM-5.2 上的结果。对于无初始插件（w/o initial plugins）变体，我们仅保留 75 个插件库中的 4 个基础插件，并保持初始工作流不变。对于无 Harness 重组（w/o harness recomposition）变体，我们直接采用变异阶段中在 $b$ 个任务的小批量（minibatch）上得分最高的 Harness。",
+        "表 4：SWE-bench Verified 上的消融实验。Harness 使用 Kimi-K3 在 400 个留入任务上进行优化和筛选，随后固定下来并在多个求解器骨干模型上进行评估。表中数值为解决率（%），† 标记用于 Harness 筛选的得分。加粗表示各列的最优结果。",
+        "| 方法（Method） | 留入集 Held-In (400): GPT-5.6 Terra | 留入集 Held-In (400): Kimi-K3 † | 留入集 Held-In (400): GLM-5.2 | 留出集 Held-Out (100): GPT-5.6 Terra | 留出集 Held-Out (100): Kimi-K3 | 留出集 Held-Out (100): GLM-5.2 |\n| --- | :---: | :---: | :---: | :---: | :---: | :---: |\n| Meta-Harness | 58.25 | 64.25 | 59.75 | 60.00 | 63.00 | 59.00 |\n| + Plugin Library | 58.25 | 65.50 | 55.25 | 58.00 | 64.00 | 56.00 |\n| + Plugin Library w/o Initial Plugins | 61.00 | 64.75 | 56.25 | 62.00 | 62.00 | 58.00 |\n| PluginRSI | 58.00 | 66.75 | 59.50 | 64.00 | 69.00 | 64.00 |\n| w/o Initial Plugins | 62.25 | 67.00 | 57.75 | 62.00 | 67.00 | 63.00 |\n| w/o Plugin Mutation | 52.25 | 58.50 | 46.25 | 49.00 | 57.00 | 50.00 |\n| w/o Harness Recomposition | 57.25 | 62.50 | 59.00 | 57.00 | 59.00 | 60.00 |",
+        "**插件库与初始插件。** 向 Meta-Harness 添加已初始化或空的插件库后，Kimi-K3 的留出解决率分别为 64.00% 和 62.00%，与其原始的 63.00% 接近。这表明==仅提供插件库所带来的增益有限==。与此同时，从 PluginRSI 中移除初始插件后，Kimi-K3 的留入得分保持相近（66.75% 对比 67.00%），且在三个求解器上的留出得分仅下降 1.00–2.00 个百分点。在没有这些初始插件的情况下，系统依然保持了强劲的性能。",
+        "**插件变异与 Harness 重组。** ==移除插件变异或 Harness 重组分别使 Kimi-K3 的留出解决率从 69.00% 降至 57.00% 和 59.00%==。这两项消融操作同样降低了在 GPT-5.6 Terra 和 GLM-5.2 上的留出得分。这些结果支持将对插件的局部改进与对插件协调方式的全局调整相结合。",
+        "**观察 3（Obs. 3）：** ==插件变异与 Harness 重组均能提升留出性能。单独的插件库并不会带来明显增益==。"
+      ]
+    },
+    {
+      "heading": "4.5 插件积累与复用 / Plugin Accumulation and Reuse",
+      "pageHint": 8,
+      "paragraphs": [
+        "我们考察了插件在优化过程中如何积累，以及演化后的插件库是否能加速后续的 Harness 优化。",
+        "**插件积累。** 图 5(a) 显示，在 15 个演化步骤中，插件库从 75 个增长至 132 个插件，且全部四个类别均有新增。图 5(b) 以 Python 代码行数（LoC）追踪了候选方案的规模。到最后一步时，==PluginRSI 候选方案达到约 1,300 行代码（而 Meta-Harness 为 400 行），其中大部分增长来自插件实现，而工作流部分仍保持在 300 行以下==。这些结果表明，积累的插件能够在保持工作流紧凑的同时支持更大规模的 Harness 实现。",
+        "图 4：插件复用有效性。在留出任务上，使用演化后的插件库从初始 Harness 出发进行优化能够加速收敛。",
+        "**复用演化后的插件。** 图 4 比较了三种设定的优化过程：从初始 Harness 出发、从带有演化插件库的初始 Harness 出发，以及从演化后的 Harness 及其插件出发。==从初始 Harness 出发复用该插件库，仅经过两步演化即可达到 69% 的留出解决率，而未复用时仅为 65%==。这一结果已接近从演化后的 Harness 出发继续优化三步所达到的 70%。结果表明，演化后的插件库保留了有益的改进，能够从不同的起始 Harness 出发加速优化。",
+        "**观察 4（Obs. 4）：** ==积累的插件支持在保持工作流紧凑的同时实现更大规模的 Harness，而复用演化后的插件库能够加速后续优化==。",
+        "图 5：插件积累统计。（a）插件库中的插件数量。（b）优化过程中的候选实现规模。==PluginRSI 通过复用已发现的插件探索了更复杂的 harness 结构，而工作流实现则保持相对简洁==。"
+      ]
+    },
+    {
+      "heading": "5 相关工作 / Related Work",
+      "pageHint": 9,
+      "paragraphs": [
+        "**自我改进智能体（Self-Improving Agent）。**现有研究主要通过模型参数更新以及外部产物的优化，使智能体能够从反馈中持续改进。策略学习方法让智能体自身自动生成任务与交互轨迹，并通过强化学习（Zhao et al., 2026; Huang et al., 2026; Qi et al., 2025; Zhai et al., 2025; Xia et al., 2026b）或监督微调（Zweiger et al., 2026）进行优化。在外部产物优化方面，提示词优化器利用执行反馈更新指令（Zhou et al., 2022; Yuksekgonul et al., 2024; Agrawal et al., 2026b），而上下文与记忆方法则负责为后续任务组织信息与经验（Zhang et al., 2026d; Ouyang et al., 2026; Shi et al., 2026b; Shinn et al., 2023; Zhao et al., 2024; Yan et al., 2026; Shi et al., 2026c）。另有一些方法将可复用行为获取并保留为智能体技能（agent skills）（Wang et al., 2024; Xia et al., 2026a; Ma et al., 2026）。==PluginRSI 则研究如何通过 harness 优化来改进可执行机制及其协同工作流==。",
+        "**递归 Harness 优化（Recursive Harness Optimization）。**递归 harness 优化通过在 harness 设计空间中进行搜索来提升智能体性能。现有方法通常通过迭代式重写 harness 实现来探索该空间。其中一类研究针对 harness 的特定方面，包括智能体工作流（Hu et al., 2025; Zhang et al., 2025）、提示词与角色分配（Agrawal et al., 2026b;a）以及可执行组件（Yang et al., 2026b; Yu et al., 2026; Fei et al., 2025; Shi et al., 2026a）。其他研究则直接优化算法（Romera-Paredes et al., 2024; Novikov et al., 2025）以及智能体的可执行实现（Zhang et al., 2026b;c; Lee et al., 2026; Zhang et al., 2026a; Karten et al., 2026; Liu et al., 2026b）。然而，在迭代重写过程中，各类机制在 harness 内部仍然相互耦合，这导致难以评估单个机制的独立贡献，也阻碍了它们的复用。==PluginRSI 利用插件系统解耦各个独立机制，从而能够在保持 harness 其余部分固定的条件下评估单个机制，并实现机制在不同候选方案之间的复用==。",
+        "**模块化 Harness 设计（Modular Harness Design）。**由专家精心构建的智能体系统通常采用模块化 harness 设计，将人工设计的机制组织为可组合的组件。例如，DeepSeek Harness 将运行时能力暴露为可插拔的插件（DeepSeek-AI, 2026）。这种模块化组织方式使得人工设计的机制能够被纳入 harness 工程之中（Shang et al., 2025; Du et al., 2026b; Han et al., 2025）。近期研究（Chen et al., 2026; Luo et al., 2026）结合类型化处理器（typed processors）来自动编辑 harness 组件及配置。==PluginRSI 探索了对插件参数化 harness 的递归优化，重点关注如何在迭代过程中独立地发现、积累并复用插件==。"
+      ]
+    },
+    {
+      "heading": "6 结论 / Conclusion",
+      "pageHint": 9,
+      "paragraphs": [
+        "我们提出了 PluginRSI，一种面向插件的递归 harness 优化算法。该算法==通过插件变异改进单个机制，并从不断积累的插件库中重新组合 harness==。实验表明，该方法在软件工程、命令行交互以及问答（QA）任务上均取得了性能提升。==在 SWE-bench Verified 上，PluginRSI 以更少的求解器采样次数（rollouts）找到了更强的 harness，并在不同求解器模型上保持了留出集上的优势==。消融实验验证了两个优化阶段各自的贡献。复用演化后的插件库还能加速从初始 harness 出发的后续优化过程。这些结果表明，harness 的演化能够积累起可复用的机制，进而支撑进一步的持续改进。"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+/* ArkEvo Official VI Tokens — Warm Paper Editorial Archive Mode */
+@font-face {
+  font-family: 'Unbounded';
+  src: url('/brand/font-latin-regular-subset.woff2') format('woff2');
+  font-weight: 200 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Inter';
+  src: url('/brand/font-latin-display-subset.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  /* Core ArkEvo Palette */
+  --paper: #EEEDE8;
+  --paper-elevated: #F5F4F0;
+  --paper-sunk: #E5E3DC;
+  --ink: #101010;
+  --ink-soft: #2A2A28;
+  --stone: #656561;
+  --mist: #8A8A84;
+  --accent: #D44332;
+  --accent-soft: rgba(212, 67, 50, 0.1);
+
+  /* Dark surface tokens (used for Event cards, inverted highlights, PDF chrome) */
+  --bg-dark: #101010;
+  --surface-dark: #181817;
+  --ink-on-dark: #EEEDE8;
+  --mist-on-dark: #A4A4A0;
+
+  /* Hairlines */
+  --line: rgba(16, 16, 16, 0.14);
+  --line-strong: rgba(16, 16, 16, 0.28);
+  --line-dark: rgba(238, 237, 232, 0.18);
+
+  /* Typography */
+  --display: 'Unbounded', system-ui, sans-serif;
+  --sans: 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', system-ui, sans-serif;
+  --serif-cn: 'Songti SC', 'LiSong Pro', 'STSong', 'Noto Serif SC', Georgia, serif;
+  --mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+
+  /* Layout */
+  --sidebar-w: 296px;
+  --radius: 0px;
+}

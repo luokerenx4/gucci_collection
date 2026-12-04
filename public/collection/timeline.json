@@ -1,0 +1,345 @@
+[
+  {
+    "id": "2309.02669",
+    "type": "paper",
+    "date": "2023-02",
+    "title": "Marketing Budget Allocation with Offline Constrained Deep Reinforcement Learning",
+    "section": "2023　蚂蚁：从预算决策到偏好与工具"
+  },
+  {
+    "id": "2312.02554",
+    "type": "paper",
+    "date": "2023-09-24",
+    "title": "ULMA: Unified Language Model Alignment with Human Demonstration and Point-wise Preference",
+    "section": "2023　蚂蚁：从预算决策到偏好与工具"
+  },
+  {
+    "id": "2310.04474",
+    "type": "paper",
+    "date": "2023-10-06",
+    "title": "Reverse Chain: A Generic-Rule for LLMs to Master Multi-API Planning",
+    "section": "2023　蚂蚁：从预算决策到偏好与工具"
+  },
+  {
+    "id": "2406.13779",
+    "type": "paper",
+    "date": "2024-06-19",
+    "title": "FoRAG: Factuality-optimized Retrieval Augmented Generation for Web-enhanced Long-form Question Answering",
+    "section": "2024　蚂蚁：一篇优化 RAG，一篇评测 RAG"
+  },
+  {
+    "id": "2407.01080",
+    "type": "paper",
+    "date": "2024-07-01",
+    "title": "Face4RAG: Factual Consistency Evaluation for Retrieval Augmented Generation in Chinese",
+    "section": "2024　蚂蚁：一篇优化 RAG，一篇评测 RAG"
+  },
+  {
+    "id": "2506.03524",
+    "type": "paper",
+    "date": "2025-06-04",
+    "title": "Seed-Coder: Let the Code Model Curate Data for Itself",
+    "section": "2025　从字节 Seed 到美团 LongCat"
+  },
+  {
+    "id": "2509.01322",
+    "type": "paper",
+    "date": "2025-09-01",
+    "title": "LongCat-Flash Technical Report",
+    "section": "2025　从字节 Seed 到美团 LongCat"
+  },
+  {
+    "id": "2509.18883",
+    "type": "paper",
+    "date": "2025-09-23",
+    "title": "Introducing LongCat-Flash-Thinking: A Technical Report",
+    "section": "2025　从字节 Seed 到美团 LongCat"
+  },
+  {
+    "id": "2509.23040",
+    "type": "paper",
+    "date": "2025-09-27",
+    "title": "Look Back to Reason Forward: Revisitable Memory for Long-Context LLM Agents",
+    "section": "2025　从字节 Seed 到美团 LongCat"
+  },
+  {
+    "id": "2509.26490",
+    "type": "paper",
+    "date": "2025-09-30",
+    "title": "VitaBench: Benchmarking LLM Agents with Versatile Interactive Tasks in Real-world Applications",
+    "section": "2025　从字节 Seed 到美团 LongCat"
+  },
+  {
+    "id": "2601.16725",
+    "type": "paper",
+    "date": "2026-01-23",
+    "title": "LongCat-Flash-Thinking-2601 Technical Report",
+    "section": "2026 年 Q1　美团：推理模型、环境合成与评测"
+  },
+  {
+    "id": "2601.21468",
+    "type": "paper",
+    "date": "2026-01-29",
+    "title": "MemOCR: Layout-Aware Visual Memory for Efficient Long-Horizon Reasoning",
+    "section": "2026 年 Q1　美团：推理模型、环境合成与评测"
+  },
+  {
+    "id": "2602.03048",
+    "type": "paper",
+    "date": "2026-02-03",
+    "title": "CoBA-RL: Capability-Oriented Budget Allocation for Reinforcement Learning in LLMs",
+    "section": "2026 年 Q1　美团：推理模型、环境合成与评测"
+  },
+  {
+    "id": "2602.03584",
+    "type": "paper",
+    "date": "2026-02-03",
+    "title": "$V_0$: A Generalist Value Model for Any Policy at State Zero",
+    "section": "2026 年 Q1　美团：推理模型、环境合成与评测"
+  },
+  {
+    "id": "2602.06820",
+    "type": "paper",
+    "date": "2026-02-06",
+    "title": "ScaleEnv: Scaling Environment Synthesis from Scratch for Generalist Interactive Tool-Use Agent Training",
+    "section": "2026 年 Q1　美团：推理模型、环境合成与评测"
+  },
+  {
+    "id": "2602.07594",
+    "type": "paper",
+    "date": "2026-02-07",
+    "title": "Learning to Self-Verify Makes Language Models Better Reasoners",
+    "section": "2026 年 Q1　美团：推理模型、环境合成与评测"
+  },
+  {
+    "id": "2602.11348",
+    "type": "paper",
+    "date": "2026-02-11",
+    "title": "AgentNoiseBench: Benchmarking Robustness of Tool-Using LLM Agents Under Noisy Condition",
+    "section": "2026 年 Q1　美团：推理模型、环境合成与评测"
+  },
+  {
+    "id": "2603.01714",
+    "type": "paper",
+    "date": "2026-03-02",
+    "title": "TopoCurate:Modeling Interaction Topology for Tool-Use Agent Training",
+    "section": "2026 年 Q1　美团：推理模型、环境合成与评测"
+  },
+  {
+    "id": "2603.10848",
+    "type": "paper",
+    "date": "2026-03-11",
+    "title": "$V_{0.5}$: Generalist Value Model as a Prior for Sparse RL Rollouts",
+    "section": "2026 年 Q1　美团：推理模型、环境合成与评测"
+  },
+  {
+    "id": "2604.02268",
+    "type": "paper",
+    "date": "2026-04-02",
+    "title": "SKILL0: In-Context Agentic Reinforcement Learning for Skill Internalization",
+    "section": "2026 年 Q2　技能、评委与训练系统"
+  },
+  {
+    "id": "2604.18240",
+    "type": "paper",
+    "date": "2026-04-20",
+    "title": "AJ-Bench: Benchmarking Agent-as-a-Judge for Environment-Aware Evaluation",
+    "section": "2026 年 Q2　技能、评委与训练系统"
+  },
+  {
+    "id": "2604.26256",
+    "type": "paper",
+    "date": "2026-04-29",
+    "title": "DORA: A Scalable Asynchronous Reinforcement Learning System for Language Model Training",
+    "section": "2026 年 Q2　技能、评委与训练系统"
+  },
+  {
+    "id": "2605.06130",
+    "type": "paper",
+    "date": "2026-05-07",
+    "title": "Skill1: Unified Evolution of Skill-Augmented Agents via Reinforcement Learning",
+    "section": "2026 年 Q2　技能、评委与训练系统"
+  },
+  {
+    "id": "2605.15155",
+    "type": "paper",
+    "date": "2026-05-14",
+    "title": "Self-Distilled Agentic Reinforcement Learning",
+    "section": "2026 年 Q2　技能、评委与训练系统"
+  },
+  {
+    "id": "2605.16143",
+    "type": "paper",
+    "date": "2026-05-15",
+    "title": "Look Before You Leap: Autonomous Exploration for LLM Agents",
+    "section": "2026 年 Q2　技能、评委与训练系统"
+  },
+  {
+    "id": "2605.19425",
+    "type": "paper",
+    "date": "2026-05-19",
+    "title": "When to Stop Reusing: Dynamic Gradient Gating for Sample-Efficient RLVR",
+    "section": "2026 年 Q2　技能、评委与训练系统"
+  },
+  {
+    "id": "2605.27141",
+    "type": "paper",
+    "date": "2026-05-26",
+    "title": "VitaBench 2.0: Evaluating Personalized and Proactive Agents in Long-Term User Interactions",
+    "section": "2026 年 Q2　技能、评委与训练系统"
+  },
+  {
+    "id": "2605.27209",
+    "type": "paper",
+    "date": "2026-05-26",
+    "title": "Learning to Act under Noise: Enhancing Agent Robustness via Noisy Environments",
+    "section": "2026 年 Q2　技能、评委与训练系统"
+  },
+  {
+    "id": "2605.28424",
+    "type": "paper",
+    "date": "2026-05-27",
+    "title": "Skill0.5: Joint Skill Internalization and Utilization for Out-of-Distribution Generalization in Agentic Reinforcement Learning",
+    "section": "2026 年 Q2　技能、评委与训练系统"
+  },
+  {
+    "id": "2605.28534",
+    "type": "paper",
+    "date": "2026-05-27",
+    "title": "GUI-CIDER: Mid-training GUI Agents via Causal Internalization and Density-aware Exemplar Reselection",
+    "section": "2026 年 Q2　技能、评委与训练系统"
+  },
+  {
+    "id": "2605.30931",
+    "type": "paper",
+    "date": "2026-05-29",
+    "title": "MineExplorer: Evaluating Open-World Exploration of MLLM Agents in Minecraft",
+    "section": "2026 年 Q2　技能、评委与训练系统"
+  },
+  {
+    "id": "2606.22830",
+    "type": "paper",
+    "date": "2026-06-22",
+    "title": "Finding the Evidence: Discovering Decision-Supporting Tokens for On-Policy Reasoning Distillation",
+    "section": "2026 年 Q2　技能、评委与训练系统"
+  },
+  {
+    "id": "2607.25308",
+    "type": "paper",
+    "date": "2026-07-28",
+    "title": "CAST: Game Solvers as Turn-Level Teachers for LLM Agents",
+    "section": "2026 年 Q3　从回合级反馈到开放世界"
+  },
+  {
+    "id": "2607.26784",
+    "type": "paper",
+    "date": "2026-07-29",
+    "title": "SkillRise: Agentic Reinforcement Learning for Cross-Task Skill Evolution",
+    "section": "2026 年 Q3　从回合级反馈到开放世界"
+  },
+  {
+    "id": "2608.00782",
+    "type": "paper",
+    "date": "2026-08-01",
+    "title": "Distill Where You Fail: Recovering Learning Signals of Negative RL-Groups from Adaptive Teacher Guidance",
+    "section": "2026 年 Q3　从回合级反馈到开放世界"
+  },
+  {
+    "id": "2608.05987",
+    "type": "paper",
+    "date": "2026-08-06",
+    "title": "AgentOPSD: Recursive Self-Distillation for Agentic Reinforcement Learning",
+    "section": "2026 年 Q3　从回合级反馈到开放世界"
+  },
+  {
+    "id": "2608.22750",
+    "type": "paper",
+    "date": "2026-08-24",
+    "title": "MOSH-WM: Mask-Grounded Soft-Hamiltonian Dynamics for Object-Centric World Models",
+    "section": "2026 年 Q3　从回合级反馈到开放世界"
+  },
+  {
+    "id": "2608.27456",
+    "type": "paper",
+    "date": "2026-08-27",
+    "title": "UrbanGround: From Local Perception to Spatial Agency in a Real-Scale City",
+    "section": "2026 年 Q3　从回合级反馈到开放世界"
+  },
+  {
+    "id": "event-2026-09-12",
+    "type": "event",
+    "date": "2026-09-12",
+    "title": "Long horizon agent: Env, harness & algorithm",
+    "section": "2026 年 Q3　从回合级反馈到开放世界"
+  },
+  {
+    "id": "2609.32423",
+    "type": "paper",
+    "date": "2026-09-26",
+    "title": "PluginRSI: Recursive Improvement of Agent Harnesses with Reusable Plugins",
+    "section": "2026 年 Q3　从回合级反馈到开放世界"
+  },
+  {
+    "id": "2609.38891",
+    "type": "paper",
+    "date": "2026-09-30",
+    "title": "Consistent Plan-Act for Long-Horizon Agentic Tasks",
+    "section": "2026 年 Q3　从回合级反馈到开放世界"
+  },
+  {
+    "id": "2610.09597",
+    "type": "paper",
+    "date": "2026-10-07",
+    "title": "COPC: Coupled Off-Policy Correction for Asynchronous LLM Reinforcement Learning",
+    "section": "2026 年 Q4　游戏 Harness、长程任务与个人智能体"
+  },
+  {
+    "id": "2610.10409",
+    "type": "paper",
+    "date": "2026-10-07",
+    "title": "RobotWorld: Benchmarking Multimodal Agents for Robot Use Across Diverse Tasks and Embodiments",
+    "section": "2026 年 Q4　游戏 Harness、长程任务与个人智能体"
+  },
+  {
+    "id": "2610.13058",
+    "type": "paper",
+    "date": "2026-10-09",
+    "title": "Travel Back To Move Forward: Retrospective Exploration and Evolving for Long Horizon Agents",
+    "section": "2026 年 Q4　游戏 Harness、长程任务与个人智能体"
+  },
+  {
+    "id": "2610.14118",
+    "type": "paper",
+    "date": "2026-10-09",
+    "title": "ClawLoop: Self-Improving Agents via Harness-Native Training Loop",
+    "section": "2026 年 Q4　游戏 Harness、长程任务与个人智能体"
+  },
+  {
+    "id": "2610.19686",
+    "type": "paper",
+    "date": "2026-10-14",
+    "title": "Interlock: From Local Correctness to Task Completion in Long-Horizon Agents",
+    "section": "2026 年 Q4　游戏 Harness、长程任务与个人智能体"
+  },
+  {
+    "id": "2610.20786",
+    "type": "paper",
+    "date": "2026-10-14",
+    "title": "EvolvingBrain: An Adaptive Skill System for Multi-modal Agents Self-Evolution in Open Worlds",
+    "section": "2026 年 Q4　游戏 Harness、长程任务与个人智能体"
+  },
+  {
+    "id": "2610.27417",
+    "type": "paper",
+    "date": "2026-10-20",
+    "title": "KPHarness: Co-Evolving Knowledge and Probing for Long-Horizon Gaming Harnesses",
+    "section": "2026 年 Q4　游戏 Harness、长程任务与个人智能体"
+  },
+  {
+    "id": "event-2026-10-31",
+    "type": "event",
+    "date": "2026-10-31",
+    "title": "易论 AI 对谈个人智能体",
+    "section": "2026 年 Q4　游戏 Harness、长程任务与个人智能体"
+  }
+]

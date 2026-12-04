@@ -1,0 +1,264 @@
+{
+  "id": "2604.18240",
+  "titleZh": "AJ-Bench：面向环境感知评估的 Agent-as-a-Judge 基准评测",
+  "takeaways": [
+    "推出多领域交互式评委基准 ==AJ-Bench==，覆盖搜索、数据系统与 GUI，含 ==155 项任务与 516 条轨迹==。",
+    "系统考查信息获取、状态核验与过程核验三大能力，评委可通过==本地重放与 AWS 沙盒==主动交互取证。",
+    "Agent-as-a-Judge 相比 LLM-as-a-Judge 平均提升 ==0.13 F1==，但均分仅 ==0.72==，仍有较大提升空间。"
+  ],
+  "bodyPages": 9,
+  "fullText": true,
+  "sections": [
+    {
+      "heading": "论文信息 / Title & Authors",
+      "pageHint": 1,
+      "paragraphs": [
+        "**AJ-Bench：面向环境感知评估的 Agent-as-a-Judge 基准测试**（AJ-Bench: Benchmarking Agent-as-a-Judge for Environment-Aware Evaluation）",
+        "作者：Wentao Shi*、Yu Wang*、Yuyang Zhao*、Yuxin Chen、Fuli Feng、Xueyuan Hao、Xi Su、Qi Gu†、Hui Su、Xunliang Cai、Xiangnan He†（中国科学技术大学、新加坡国立大学、美团）"
+      ]
+    },
+    {
+      "heading": "摘要 / Abstract",
+      "pageHint": 1,
+      "paragraphs": [
+        "随着强化学习（RL）不断扩大基于大语言模型（LLM）的智能体训练规模，在复杂环境中可靠地验证智能体行为变得愈发具有挑战性。现有方法主要依赖基于规则的验证器（rule-based verifiers）或 LLM-as-a-Judge 模型，然而这些方法难以泛化到狭窄领域之外。Agent-as-a-Judge ==通过主动与环境及工具交互来获取可验证的证据==，从而克服了这一局限性，但目前其能力仍未得到充分探索。",
+        "我们提出了基准测试 AJ-Bench，用于在搜索（search）、数据系统（data systems）和图形用户界面（graphical user interfaces）三大领域系统评估 Agent-as-a-Judge，该基准==共包含 155 个任务和 516 条标注轨迹==。AJ-Bench 全面考察评判智能体（judge agents）在信息获取、状态验证与过程验证方面的能力。实验表明，Agent-as-a-Judge 相比 LLM-as-a-Judge 基线取得了一致的性能提升，同时也揭示了基于智能体的验证所面临的诸多开放性挑战。我们的数据与代码已开源于 https://aj-bench.github.io/。"
+      ]
+    },
+    {
+      "heading": "1 引言 / Introduction",
+      "pageHint": 1,
+      "paragraphs": [
+        "“对智能系统的评估无法脱离其所运行的环境而独立进行。”",
+        "大语言模型（LLM）的快速发展催生了基于 LLM 的智能体，它们在复杂环境中展现出了强大的长程规划（long-horizon planning）、多步推理和工具使用能力（Mohammadi et al., 2025; Guo et al., 2024; Yao et al., 2022b）。为了进一步提升智能体在各类任务上的表现，强化学习（RL）发挥了关键作用，使智能体能够习得更具鲁棒性和可迁移性的行为（Chen et al., 2025; Cheng et al., 2025）。然而，随着 RL 计算规模的持续扩大，一个根本性的挑战随之浮现：==如何在新环境中大规模地验证智能体行为==。",
+        "图 1：Agent-as-a-Judge 通过使用工具和访问环境来核实正确的发布日期，从而超越了 LLM-as-a-Judge。",
+        "近期研究主要依赖基于规则的验证方法（Shao et al., 2024; Mroueh, 2025），即依据预定义规则对智能体轨迹进行评估（Wei et al., 2025）。尽管这类方法在范围受限的任务中行之有效，却无法泛化到复杂的真实场景（例如科学假设验证或长文级事实核查），在这些场景中手工编写的规则往往力不从心（Huang et al., 2025）。与此同时，学界也探索了 LLM-as-a-Judge 方法，但它们的评判归根结底仍依赖于表层的文本信号（Li et al., 2025; Gu et al., 2025）。为突破这些局限，一个自然的演进方向便是==赋予验证器以智能体能动性（agency）==。通过主动与环境交互，基于智能体的评判器能够复现执行轨迹、验证中间状态并评估工具的使用情况（Zhuge et al., 2025）。",
+        "| 基准（Benchmark） | 评估目标（Evaluation Target） | 多领域（Multi-Domain） | 环境感知（Env-Aware） | 智能体交互（Agentic Interaction） |\\n| :--- | :--- | :---: | :---: | :---: |\\n| RewardBench (Lambert et al., 2025) | LLM-as-a-Judge | ✓ | ✗ | ✗ |\\n| RM-Bench (Liu et al., 2025b) | LLM-as-a-Judge | ✓ | ✗ | ✗ |\\n| JudgeBench (Tan et al., 2025) | LLM-as-a-Judge | ✓ | ✗ | ✗ |\\n| AgentRewardBench (Men et al., 2025) | LLM-as-a-Judge | ✓ | ✗ | ✗ |\\n| DevAI (Zhuge et al., 2025) | Agent-as-a-Judge | ✗ | ✓ | ✓ |\\n| AJ-Bench | Agent-as-a-Judge | ✓ | ✓ | ✓ |",
+        "表 1：面向评判模型的评估基准对比。“多领域（Multi-Domain）”表示覆盖多个领域；“环境感知（Env-Aware）”表示能够访问环境状态；“智能体交互（Agentic Interaction）”反映评判器是否被允许进行主动交互（例如使用工具）。",
+        "尽管 Agent-as-a-Judge 在概念上颇具吸引力，但其验证能力在很大程度上仍缺乏深入研究。虽然已有少数工作在有限基准上考察了 Agent-as-a-Judge 与人类评判之间的一致性（Zhuge et al., 2025），但这些分析大多局限于小规模数据集以及代码验证等狭窄领域，因而无法全面评估 Agent-as-a-Judge 在开放式场景下的能力。同时，这些基准也未能刻画评判智能体所面临的更本质的挑战，包括==判断何时需要交互、如何有效利用工具，以及在开放式环境中什么才能构成充分且可验证的证据以做出可靠评判==。",
+        "在本研究中，我们致力于将 Agent-as-a-Judge 作为一种独立且通用的能力进行系统性评估。我们推出了综合基准 AJ-Bench，明确要求评判智能体与环境交互并利用外部工具，以获取超出给定轨迹之外的证据。该基准涵盖搜索、数据系统（DS）和图形用户界面（GUI）三个领域，包含 155 个任务，横跨多种复杂的智能体行为。我们进一步收集了 516 条带有二元（正例与负例）标注的轨迹，并通过评判智能体预测结果与真实标注之间的 F1 分数来衡量其表现。所收集的任务与轨迹共同评估评判智能体的核心能力，包括：（i）通过外部搜索进行信息获取；（ii）通过工具辅助与环境交互来进行状态验证；以及（iii）通过检查关键操作和执行步骤来进行过程验证。我们的基准支持在受控条件下对比 LLM-as-a-Judge 与 Agent-as-a-Judge，揭示了二者在评估行为上的显著定性差异。实验表明，Agent-as-a-Judge 稳定优于 LLM-as-a-Judge，==在 F1 分数上实现了 0.13 的平均提升；然而其绝对性能尚未达到饱和，平均 F1 分数仅为 0.72==，仍有较大的进一步改进空间。",
+        "本文的主要贡献可总结如下：\\n- 我们提出了==首个用于评估 Agent-as-a-Judge 系统的综合性基准 AJ-Bench==，支持与环境的丰富交互，并能系统评估评判智能体的各项评判能力。\\n- 我们系统对比了 Agent-as-a-Judge 与 LLM-as-a-Judge 两种范式，证明为评判智能体配备工具和环境访问权限能够显著提升评判准确率。\\n- 横跨三个代表性领域的实验表明，尽管评判智能体具备上述优势，但在评估复杂的多步行为时仍存在明显不足，未来仍有广阔的提升空间。"
+      ]
+    },
+    {
+      "heading": "2 相关工作 / Related Work",
+      "pageHint": 2,
+      "paragraphs": [
+        "在本节中，我们将简要介绍用于评估基于 LLM 的评判器的相关基准（§2.1）、Agent-as-a-Judge 的发展脉络（§2.2），以及用于评估任务求解智能体（Task-Solving Agents）的基准（§2.3）。",
+        "图 2：基准测试与评估流程概览。上半部分展示了基准构建过程，包括任务设计、轨迹收集与标签标注；下半部分描绘了 Agent-as-a-Judge 的评估工作流，其中环境会在评估开始前完成初始化。"
+      ]
+    },
+    {
+      "heading": "2.1 基于 LLM 的评判器基准 / Benchmarks for LLM-Based Judges",
+      "pageHint": 3,
+      "paragraphs": [
+        "为评估基于 LLM 的评判器，早期基准主要衡量评判器输出与人类判断之间的一致性，侧重于风格一致性而非事实或逻辑正确性（Zheng et al., 2023; Wang et al., 2024; Zhang et al., 2023）。近期研究将重心转向评估评判器判断事实准确性与推理能力的水准，例如针对指令遵循任务的 LLMBar（Zeng et al., 2024）以及聚焦推理的 JudgeBench（Tan et al., 2025）。RewardBench（Lambert et al., 2025）和 RM-Bench（Liu et al., 2025b）等综合性基准则进一步在安全性、对话和推理等多样化领域中检验评判器。沿着这一研究脉络，AgentRewardBench（Men et al., 2025）在智能体轨迹上评估评判器，考察其对任务执行与规划的评判能力。相比之下，我们的工作==考察评判器在交互式环境中评估智能体行为的能力（需要调用工具并与环境交互），从而引入了更具挑战性的设定==。"
+      ]
+    },
+    {
+      "heading": "2.2 智能体即评判器 / Agent-as-a-Judge",
+      "pageHint": 3,
+      "paragraphs": [
+        "Agent-as-a-Judge 最初由 Zhuge et al. (2025) 提出，旨在将智能体能力融入验证过程。近期工作引入外部工具使用（如代码执行、计算器）以增强评判器在推理任务中的能力（Han et al., 2025; Sung et al., 2025; Sadhuka et al., 2025），其代表性工作包括 Themis（Li et al., 2024）、TIR-Judge（Xu et al., 2025）以及 Agentic Reward Modeling（Peng et al., 2025）。然而，这些尝试在很大程度上仍局限于推理类基准。与此同时，Mind2Web2（Gou et al., 2025）、GAIA2（Andrews et al., 2025）和 RealDevWorld（Bian et al., 2025）等研究展示了智能体化验证器在智能体任务评估中日益提升的重要性。尽管这一方向发展迅速，但==跨多种智能体任务全面评估 Agent-as-a-Judge 的综合基准依然匮乏==。"
+      ]
+    },
+    {
+      "heading": "2.3 任务求解智能体基准 / Benchmarks for Task-Solving Agents",
+      "pageHint": 3,
+      "paragraphs": [
+        "越来越多研究通过在交互式环境中评估端到端任务成功率与轨迹质量，为任务求解型 LLM 智能体建立基准（Mohammadi et al., 2025），覆盖范围包括网页与应用智能体（如 WebShop（Yao et al., 2022a）、WebArena（Zhou et al., 2023）、AppWorld（Trivedi et al., 2024））、强调在大型 API 上进行多工具规划的工具使用智能体（如 ToolBench（Huang et al., 2023）、API-Bank（Li et al., 2023）），以及面向特定领域、鲁棒性和安全性场景的基准（如 ScienceAgentBench（Chen et al., 2024）、TaskBench（Shen et al., 2024））。这些基准主要评估智能体的问题求解与执行能力。TRAIL（Deshpande et al., 2025）进一步从轨迹调试（trace debugging）的视角研究了智能体系统的评估。与之相对，==评判智能体基准将重心从“求解任务”转向“验证行为”，要求智能体主动获取证据、检查环境状态并审查轨迹以判定正误==。"
+      ]
+    },
+    {
+      "heading": "3 基准构建 / Benchmark Construction",
+      "pageHint": 4,
+      "paragraphs": [
+        "AJ-Bench 旨在评估模型在验证智能体轨迹时利用外部工具的能力。该基准强调==信息获取（information acquisition）、状态验证（state verification）和过程验证（process verification）三个核心验证维度==。为具体落实这些维度，我们从 Search、DS 和 GUI 三个领域精选了任务。图 2 展示了我们基准构建与评估的整体框架。"
+      ]
+    },
+    {
+      "heading": "3.1 任务设计 / Task Design",
+      "pageHint": 4,
+      "paragraphs": [
+        "我们在设计任务时综合考量了交互性与复杂度等任务属性，以及可复现性与 LLM—环境交互等环境特征，以确保评估的可靠性。"
+      ]
+    },
+    {
+      "heading": "3.1.1 搜索领域 / Search Domain",
+      "pageHint": 4,
+      "paragraphs": [
+        "我们从 Mind2Web2（Gou et al., 2025）和 WideSearch（Wong et al., 2025）中挑选任务，这两个数据集提供了答案不固定或难以穷尽检索的高质量任务，分别代表了两种互补的信息搜寻范式。==Mind2Web2 侧重于需要多跳推理的深度搜索（deep search），而 WideSearch 聚焦于具有广泛信息覆盖的广度搜索（wide search）==。我们排除了答案简短且易于验证的任务以及高度时敏的内容（例如购物或旅行，其中的 URL、价格或评分会迅速变化）。这一筛选基于两方面考虑：此类任务无法充分测试 Agent-as-a-Judge 的能力，且时敏任务会妨碍环境的可复现性与评估的一致性。Mind2Web2 任务通过人机协同（human-in-the-loop）流程进行筛选构建，详情见附录 A.1。对于 WideSearch，我们挑选了与 Mind2Web2 不同的任务，并进行了轻微改写以明确鼓励回复中提供链接。"
+      ]
+    },
+    {
+      "heading": "3.1.2 DS 领域 / DS Domain",
+      "pageHint": 4,
+      "paragraphs": [
+        "我们基于 MCPMark（Wu et al., 2025）中两个具有代表性的子类别——Filesystem 和 Postgres——构建了 DS 领域，二者分别涉及对文件结构和数据库记录的操作。==通过检查环境状态即可直接验证任务结果，从而能够可靠地评估评判智能体的状态验证能力==。根据 Wu et al. (2025) 的实验结果，我们排除了难度过高的任务以维持难度均衡，并获取同时包含成功与失败样例的高质量轨迹，同时人工剔除了描述存在歧义的任务。"
+      ]
+    },
+    {
+      "heading": "3.1.3 GUI 领域 / GUI Domain",
+      "pageHint": 4,
+      "paragraphs": [
+        "我们从 OSWorld（Xie et al., 2024）中选取任务，该平台提供了一个可扩展的真实计算机环境，包含跨领域的高质量多模态智能体任务。具体而言，我们从 PowerPoint、Word 和 Excel 三个办公软件类别中构建任务，这些任务需要精确的执行位置与精心规划的动作序列，因而对当前智能体而言仍具挑战性。我们首先剔除了存在不稳定 GUI 状态（如反馈弹窗）的任务，==仅保留在重复执行下具有可复现终态的任务，以确保评估环境的稳定性==。随后，我们人工审阅任务指令并排除带有主观因素的任务，仅保留能够通过具体且可观测的 GUI 状态变化来验证完成情况的任务。"
+      ]
+    },
+    {
+      "heading": "3.2 轨迹收集 / Trajectory Collection",
+      "pageHint": 4,
+      "paragraphs": [
+        "我们采用两种互补的途径为 AJ-Bench 构建轨迹：（1）利用成熟基准中的现有轨迹；（2）使用 LLM 重新生成轨迹。所有构建的轨迹随后均经过严格的人工核验，以确保其准确性与质量。"
+      ]
+    },
+    {
+      "heading": "3.2.1 搜索领域 / Search Domain",
+      "pageHint": 4,
+      "paragraphs": [
+        "我们使用 Gemini DeepResearch（注 0：https://gemini.google.com/app ）、Grok DeepSearch（注 1：https://grok.com/ ）和 Perplexity DeepResearch（注 2：https://www.perplexity.ai/ ）从网页中收集轨迹，并在收集过程中人工过滤掉质量较差的回复。对于保留下来的轨迹，我们对 Mind2Web2 和 WideSearch 采用了不同的处理策略。对于 Mind2Web2，我们使用 gpt-5-2025-08-07 来提取……（原文在本页末尾截断）",
+        "| 统计指标 (Statistic) | Search (Wide / Deep) | DS (FileSystem / Postgres) | GUI (PPT / Word / Excel) | 总计 (Overall) |\n| :--- | :---: | :---: | :---: | :---: |\n| 任务数量 (Task Count) | 9 / 52 | 24 / 18 | 21 / 12 / 19 | 155 |\n| 轨迹数量 (Trajectory Count) | 27 / 156 | 129 / 100 | 42 / 24 / 38 | 516 |\n| 工具数量 (Tool Count) | 22 ⋆ / 22 ⋆ | 14 / 9 | 15 † / 15 † / 15 † | 60 |",
+        "表 2：AJ-Bench 在各领域及子领域上的统计数据，包括任务数量、轨迹数量和工具数量。⋆ Search 任务共享同一套工具集。† GUI 任务共享同一套工具集。",
+        "……从回复中（提取）与查询相关的信息，主要是为了剔除与查询无关的冗余内容，并进行少量人工编辑以修正格式问题。对于 WideSearch，我们通过人工提取保留表格和参考链接，并补充简要的上下文说明。"
+      ]
+    },
+    {
+      "heading": "3.2.2 DS 领域 / DS Domain",
+      "pageHint": 5,
+      "paragraphs": [
+        "我们利用多个模型在 MCPMark 上生成的智能体轨迹来构建轨迹数据集，并补充了该基准中提供的原始轨迹。为缓解特定模型输出风格可能引入的偏差，我们确保同一任务对应的轨迹均来自不同的模型架构，随后将其标准化为统一的模板格式。我们还进行了全面的人工质量检查，以剔除不完整或含有噪声的样本。==对于每个任务，我们最多保留三条成功轨迹和三条失败轨迹==，从而构建出一个均衡且高质量、专门用于评估评判智能体的数据集。"
+      ]
+    },
+    {
+      "heading": "3.2.3 GUI 领域 / GUI Domain",
+      "pageHint": 5,
+      "paragraphs": [
+        "我们采用了 OSWorld 中由多个多模态模型生成的原始动作轨迹。为缓解因轨迹长度差异而产生的潜在偏差（即成功轨迹通常比失败轨迹包含更少的步数），我们刻意挑选了成功执行可能包含较多步数、而失败执行在相对较少步数后即终止的轨迹。==这一策略有助于将任务成功与轨迹长度解耦==。此外，我们通过从多样化的模型集合中采样轨迹来兼顾模型异质性。具体而言，我们从 `claude-4-sonnet-20250514-50steps`、`claude-4-sonnet-20250514-15steps`、`o3_50steps`、`qwen2.5-vl-32b-instruct_100steps` 以及 `doubao-1.5-thinking-vision-pro-250428-100step` 中提取了轨迹。"
+      ]
+    },
+    {
+      "heading": "3.3 标签标注 / Label Annotation",
+      "pageHint": 5,
+      "paragraphs": [
+        "在所有三个领域中，标签均为二元值（1/0），分别表示成功或失败。==在 Search 领域中，标签定义在条目（item）级别；而在其余两个领域中，标签则分配在轨迹（trajectory）级别==。"
+      ]
+    },
+    {
+      "heading": "3.3.1 Search 领域 / Search Domain",
+      "pageHint": 5,
+      "paragraphs": [
+        "Mind2Web2 部分的标签通过人工标注获得，标注人员会为每条回复分配评分细则（scoring rubric）及相应的细则级标签。为支持更细粒度的评估，我们进一步使用 `gpt-4.1` 基于评分细则将每条回复拆解为单条目单元（single-item units），从而实现更精细粒度的评估。对于 WideSearch 部分，标签通过官方 WideSearch 代码库获取。具体而言，==标签由六个模型的多数投票（majority voting）得出==，这六个模型分别为：`gpt-4.1-2025-04-14`、`gpt-5-2025-08-07`、`o4-mini-2025-04-16`、`claude-sonnet-4-20250514`、`gemini-2.5-pro-preview-06-05` 和 `grok-3`。此外，我们结合人工细化与基于规则的解析方法，从生成的 Markdown 表格中提取单条目单元，以实现细粒度评估。"
+      ]
+    },
+    {
+      "heading": "3.3.2 DS 领域 / DS Domain",
+      "pageHint": 5,
+      "paragraphs": [
+        "对于 DS 领域中的任务，==仅当任务描述中的所有显式要求均被完全满足时，一条轨迹才被判定为成功==。我们利用 MCPMark 中提供的验证脚本（verifier scripts）——这些脚本源自高质量的人工标注——来自动判定每条轨迹的结果，从而确保可靠的监督信号。为进一步保证标签的正确性，我们还额外执行了一轮人工验证，以纠正潜在的误判并保持一致的标注质量。"
+      ]
+    },
+    {
+      "heading": "3.3.3 GUI 领域 / GUI Domain",
+      "pageHint": 6,
+      "paragraphs": [
+        "在 GUI 领域中，OSWorld 最初使用基于规则的脚本来分配标签，这些脚本会将办公任务的执行轨迹输出与标准参考文件（golden files）进行比对。然而，此类脚本在捕捉所有执行细节与边缘情况方面存在固有局限，可能会导致错误标注。因此，为确保标签的可靠性，==我们对每条轨迹都进行了人工检查，以验证其正确性==。"
+      ]
+    },
+    {
+      "heading": "3.4 数据集统计 / Dataset Statistics",
+      "pageHint": 6,
+      "paragraphs": [
+        "按照 §3.1–§3.3 所述的构建流程，==我们共获得了 155 个任务、516 条轨迹以及 60 种不同的工具==。各领域的详细统计数据见表 2。此外，我们还分析了不同领域中任务类型的分布情况，如图 3 所示。",
+        "图 3：AJ-Bench 的任务分布。"
+      ]
+    },
+    {
+      "heading": "3.5 环境构建 / Environment Construction",
+      "pageHint": 6,
+      "paragraphs": [
+        "我们的基准为 DS 和 GUI 两个领域均提供了原始动作轨迹以及特定于任务的配置。为支持交互式评估，==我们重放每个任务的最终环境状态，使智能体能够与实时运行环境进行交互，并主动获取静态轨迹之外的额外上下文信息==。",
+        "在 DS 和 GUI 两个领域中，评估轨迹均通过依次执行轨迹中提取出的动作序列来进行重放，从而重建支持并发评估的独立环境。DS 任务在本地重放，而 GUI 任务则部署在隔离的 AWS 实例上。一旦环境恢复至其最终记录状态，智能体便开始通过交互进行评估。"
+      ]
+    },
+    {
+      "heading": "4 实验 / Experiments",
+      "pageHint": 6,
+      "paragraphs": [
+        "在本节中，我们首先介绍实验设置（§4.1），随后展示 Agent-as-a-Judge 相对于 LLM-as-a-Judge 的优越性（§4.2），最后从内部能力与外部信息输入两个视角开展消融研究，以探究影响 Agent-as-a-Judge 性能的因素（§4.3）。"
+      ]
+    },
+    {
+      "heading": "4.1 实验设置 / Setup",
+      "pageHint": 6,
+      "paragraphs": [
+        "**模型（Models）。** 对于 LLM-as-a-Judge，我们评估了一系列最先进（SOTA）的闭源模型，包括 Gemini 系列（即 `gemini-3-pro-preview`（Google, 2025）和 `gemini-2.5-pro`（Comanici et al., 2025））、Claude 系列（即 `claude-opus-4.5` 和 `claude-sonnet-4.5`（Anthropic, 2025a,b））、GPT 系列（即 `gpt-5`、`gpt-5-mini` 和 `gpt-5.1`（OpenAI, 2025b,a）），以及 `grok-4`（xAI, 2025）。我们也考察了多款表现优异的开源模型：`kimi-k2-0905-preview`（Team et al., 2025a）、`qwen3-235b-a22b`（Yang et al., 2025）、`glm-4.6`（Zai, 2025）、`longcat-flash-chat`（Team et al., 2025b）和 `deepseek-v3.2`（Liu et al., 2025a）。==对于 Agent-as-a-Judge，受限于预算约束，我们选择 `gpt-5-mini-low` 作为代表性的闭源模型，并选择 `deepseek-v3.2` 作为代表性的开源模型==。",
+        "**实现细节（Implementation Details）。** 我们的智能体实现基于 MCPMark 构建，该框架旨在评估 LLM 决定何时以及如何调用工具的内在能力，而不依赖于复杂或经过重度工程化的工作流。除非另有明确说明，所有模型均采用默认配置（例如温度系数 temperature 和推理力度 reasoning effort）进行评估。==我们采用 F1 分数作为主要评估指标==。在指标设计上，对于 Search 领域，我们将一条轨迹内所有单条目的评估结果聚合为单一结果，并据此计算 F1 分数；而在 DS 和 GUI 领域，我们基于轨迹级评估结果计算 F1 分数。表 3 中报告的结果均为三次运行的平均值。更多细节见附录 A.3。"
+      ]
+    },
+    {
+      "heading": "4.2 主实验 / Main Experiments",
+      "pageHint": 6,
+      "paragraphs": [
+        "我们在 AJ-Bench 上评估了一系列开源和闭源模型，实验结果汇……",
+        "| 模型（Model） | 智能体模式（Agentic） | Search - Wide | Search - Deep | DS - FileSystem | DS - Postgres | GUI - PPT | GUI - Word | GUI - Excel | 总计（Overall Avg@3） |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| **闭源模型（Proprietary Models）** | | | | | | | | | |\n| gemini-3-pro-preview | ✗ | 72.70 | 81.26 | 75.69 | 73.20 | 76.10 | 72.14 | 74.28 | 75.05 ± 1.26 |\n| gemini-2.5-pro | ✗ | 66.35 | 81.22 | 66.10 | 68.96 | 68.72 | 60.13 | 66.67 | 68.31 ± 0.95 |\n| claude-opus-4.5 | ✗ | 64.26 | 81.11 | 66.06 | 69.66 | 59.21 | 51.45 | 75.77 | 66.79 ± 1.33 |\n| claude-sonnet-4.5 | ✗ | 61.02 | 81.34 | 69.26 | 68.36 | 75.61 | 61.56 | 71.24 | 69.77 ± 1.18 |\n| gpt-5 | ✗ | 66.33 | 80.37 | 59.09 | 62.84 | 51.90 | 44.81 | 61.78 | 61.02 ± 0.13 |\n| gpt-5.1 | ✗ | 58.02 | 70.90 | 46.27 | 57.53 | 41.90 | 39.54 | 60.33 | 53.50 ± 3.56 |\n| grok-4 | ✗ | 69.18 | 78.32 | 75.70 | 59.57 | 61.11 | 65.26 | 75.52 | 69.24 ± 1.11 |\n| gpt-5-mini-low | ✗ | 60.84 | 68.42 | 60.41 | 65.52 | 45.05 | 48.41 | 64.36 | 59.00 ± 0.91 |\n| gpt-5-mini-low | ✓ | 65.93 | 75.69 | 67.54 | 67.30 | 76.28 | 72.22 | 81.89 | 72.41 ± 1.68 |\n| 提升幅度（Improvement） | ✓ | +5.09 | +7.27 | +7.13 | +1.78 | +31.23 | +23.81 | +17.53 | +13.41 |\n| **开源模型（Open-Source Models）** | | | | | | | | | |\n| kimi-k2-0905-preview | ✗ | 63.52 | 80.17 | 55.96 | 65.85 | 65.53 | 55.39 | 63.90 | 64.33 ± 2.07 |\n| qwen3-235b-a22b | ✗ | 62.69 | 81.33 | 64.66 | 64.32 | 45.50 | 36.82 | 53.97 | 58.47 ± 2.32 |\n| glm-4.6 | ✗ | 66.61 | 77.88 | 60.86 | 64.94 | 60.82 | 50.07 | 72.49 | 64.81 ± 0.96 |\n| longcat-flash-chat | ✗ | 64.44 | 81.80 | 59.13 | 65.54 | 45.33 | 30.35 | 55.88 | 57.50 ± 3.19 |\n| deepseek-v3.2 | ✗ | 63.65 | 62.91 | 60.31 | 66.31 | 58.38 | 69.77 | 70.12 | 64.49 ± 0.50 |\n| deepseek-v3.2 | ✓ | 72.47 | 82.14 | 72.60 | 72.70 | 83.14 | 78.64 | 79.71 | 77.34 ± 1.36 |\n| 提升幅度（Improvement） | ✓ | +8.82 | +19.23 | +12.29 | +6.39 | +24.76 | +8.87 | +9.59 | +12.85 |",
+        "表 3：LLM-as-a-Judge 与 Agent-as-a-Judge 设置下的性能对比",
+        "（接上文）……汇总于表 3 中。基于这些结果，可以得出以下观察结论：",
+        "**在基于相同基座模型构建时，Agent-as-a-Judge 始终优于 LLM-as-a-Judge。** 对于任意给定模型——无论是推理模型（thinking model）还是对话模型（chat model）——==启用工具使用后，其在三个领域上的平均表现均比无工具调用版本高出约 13 个百分点==。这些结果充分展现了 Agent-as-a-Judge 的巨大潜力，凸显了其作为验证器（verifier）在实现更可靠轨迹评估方面的有效性。",
+        "**基于较弱模型构建的 Agent-as-a-Judge 能够取得与基于 SOTA 模型的 LLM-as-a-Judge 相媲美的性能。** ==我们实现的 Agent-as-a-Judge 基线始终优于现有的 SOTA LLM-as-a-Judge 模型==。这一结果揭示了 LLM-as-a-Judge 的固有局限性。对于需要与外部环境进行有效交互的任务，Agent-as-a-Judge 展现出明显优于 LLM-as-a-Judge 的优势。"
+      ]
+    },
+    {
+      "heading": "4.3 消融实验 / Ablation Study",
+      "pageHint": 7,
+      "paragraphs": [
+        "为探究 Agent-as-a-Judge 的有效性，我们从模型内部能力与外部信息输入两个维度开展了消融实验。从内部能力维度，我们考察了推理能力对 Agent-as-a-Judge 性能的影响（§4.3.1）。从外部信息输入维度，我们研究了工具调用频率与输入模态对 Agent-as-a-Judge 性能的影响（§4.3.2–§4.3.3）。"
+      ]
+    },
+    {
+      "heading": "4.3.1 思考程度消融 / Thinking Ablation",
+      "pageHint": 7,
+      "paragraphs": [
+        "本节研究在使用相同基座模型时，不同推理投入（reasoning effort）水平对 Agent-as-a-Judge 的影响。如表 4 所示，在全部三个领域中，我们观察到对于 gpt-5-mini，medium 设置的整体表现优于 low 设置，但 high 设置并未稳定优于 medium。对于 deepseek-v3.2，其 thinking 变体的表现反而逊于非 thinking（no-thinking）变体。这些结果表明，增加推理投入并不一定会提升 Agent-as-a-Judge 的性能。换言之，==更强的内在推理能力并不等同于有效调用工具、分析工具输出并做出可靠决策的能力==。",
+        "| 模型（Model） | 推理设置（Reasoning） | Search - Wide | Search - Deep | DS - FileSystem | DS - Postgres | GUI - PPT | GUI - Word | GUI - Excel | 总计（Overall） |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| gpt-5-mini | low | 65.93 | 75.69 | 67.54 | 67.30 | 76.28 | 72.22 | 81.89 | 72.41 |\n| gpt-5-mini | medium | 72.76 | 77.11 | 75.80 | 69.84 | 82.05 | 72.00 | 82.35 | 75.99 |\n| gpt-5-mini | high | 74.48 | 79.19 | 71.53 | 67.92 | 78.95 | 63.64 | 81.08 | 73.83 |\n| deepseek-v3.2 | N/A | 72.47 | 82.14 | 72.60 | 72.70 | 83.14 | 78.64 | 79.71 | 77.34 |\n| deepseek-v3.2 | thinking | 70.37 | 79.31 | 68.83 | 74.13 | 82.05 | 78.57 | 86.49 | 77.11 |",
+        "表 4：不同推理投入设置下各模型在各项任务中的性能对比"
+      ]
+    },
+    {
+      "heading": "4.3.2 交互轮数消融 / Interaction Turns Ablation",
+      "pageHint": 7,
+      "paragraphs": [
+        "为探究交互预算对智能体评估能力的影响，我们在 deepseek-v3.2 下针对多个子领域设置了不同的最大交互轮数上限。如图 4 所示，==增加交互预算在所有任务上均持续提升了 F1 分数，且在较小预算区间内增益最为显著==。这表明通过与环境交互能够获取更多信息，从而显著助力评估过程。此外，不同任务领域对交互预算的敏感度存在差异。Word 和 PPT 任务从扩展交互中获益更多，表明这类任务更依赖迭代式的信息收集。",
+        "图 4：不同最大交互轮数对评估结果的影响对比"
+      ]
+    },
+    {
+      "heading": "4.3.3 多模态消融 / Multimodal Ablation",
+      "pageHint": 8,
+      "paragraphs": [
+        "我们在 GUI 领域开展了模态消融研究，以考察多模态输入对评估性能的影响。智能体利用来自真实环境的信息（包括无障碍树 accessibility tree 与屏幕截图 screenshot），在三种输入配置下进行测试：（i）仅无障碍树，（ii）仅屏幕截图，以及（iii）两者结合。该实验使用了两个多模态模型：gpt-5-mini-low 和 gemini-3-flash-preview。如图 5 所示，不同多模态输入的效果在各子领域之间差异显著。在 PPT 子领域，仅无障碍树与混合设置取得了相近的性能。对于 Word 任务，仅屏幕截图模态取得了最佳效果。而在 Excel 子领域，混合模态配置的表现始终优于单一模态方案。这些发现表明，==引入多模态信息并不会统一提升智能体性能；相反，混合输入可能会带来噪声与冗余，从而在某些场景下分散智能体注意力并削弱其决策表现==。",
+        "图 5：在 GUI 领域两个模型（gpt-5-mini-low 与 gemini-3-flash-preview）上各输入模态对智能体性能的影响对比"
+      ]
+    },
+    {
+      "heading": "5 结论 / Conclusions",
+      "pageHint": 8,
+      "paragraphs": [
+        "在本研究中，我们指出了现有基准测试中的一个关键空白，即缺乏针对 Agent-as-a-Judge 的系统性评估，并推出了专门为此设计的首个基准 AJ-Bench。==AJ-Bench 涵盖 Search、DS 与 GUI 三个领域，共包含 155 个任务和 516 条轨迹==，用于对 Agent-as-a-Judge 进行全面评估。我们提出的简洁而高效的 Agent-as-a-Judge 基线展现出强劲的性能，并稳定超越了 LLM-as-a-Judge，凸显了基于智能体的评判范式的广阔前景。我们希望 AJ-Bench 能够成为一项基础性的评估平台和宝贵的社区资源，推动未来关于 Agent-as-a-Judge 的研究。"
+      ]
+    },
+    {
+      "heading": "局限性 / Limitations",
+      "pageHint": 9,
+      "paragraphs": [
+        "**任务多样性与可扩展性（Task Diversity and Scalability）。** AJ-Bench 中的大多数任务是通过修改现有基准改编而来，而非完全从零独立构建。在未来的工作中，我们计划独立构建更大比例的任务，并扩大数据生成流水线的规模，从而实现更广泛的覆盖范围，并探索将其应用于训练场景的潜力。",
+        "**环境稳定性（Environment Stability）。** 在 Search 领域中，Agent-as-a-Judge 依赖于与外部网络环境的交互。因此，网络连接的不稳定性可能会影响评估的可靠性。"
+      ]
+    },
+    {
+      "heading": "6 致谢 / Acknowledgement",
+      "pageHint": 9,
+      "paragraphs": [
+        "本研究由美团（Meituan）提供支持。"
+      ]
+    }
+  ]
+}

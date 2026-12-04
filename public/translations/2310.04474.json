@@ -1,0 +1,190 @@
+{
+  "id": "2310.04474",
+  "titleZh": "反向链：让大语言模型精通多 API 规划的通用规则",
+  "takeaways": [
+    "提出 ==Reverse Chain==，从目标 API 逆向递归，把复杂规划简化为 ==API 选择与参数补全==。",
+    "构建含 ==825 个 API、1,550 条嵌套实例== 的组合式多工具基准，平均每例 2.93 次调用。",
+    "零样本条件下 GPT-3.5 准确率达 ==92.06%==（4+ 层嵌套 ==86.44%==），显著超越 Few-Shot-CoT 与 ReAct。"
+  ],
+  "bodyPages": 10,
+  "fullText": true,
+  "sections": [
+    {
+      "heading": "标题与作者 / Title & Authors",
+      "pageHint": 1,
+      "paragraphs": [
+        "Reverse Chain：一种使大语言模型精通多 API 规划的通用规则（Reverse Chain: A Generic-Rule for LLMs to Master Multi-API Planning）",
+        "作者：Yinger Zhang *,1，Hui Cai *,†,2，Xierui Song 2，Yicheng Chen 2，Rui Sun 2，Jing Zheng 2",
+        "单位：浙江大学（Zhejiang University）1；蚂蚁集团（Ant Group）2",
+        "邮箱：zhangyinger@zju.edu.cn；{biyu.ch, songxierui.sxr, yicheng.chen, zhengxi.sr, jing.zheng}@antgroup.com（* 同等贡献；† 通讯作者：biyu.ch@antgroup.com）"
+      ]
+    },
+    {
+      "heading": "摘要 / Abstract",
+      "pageHint": 1,
+      "paragraphs": [
+        "尽管使大语言模型（LLMs）能够实现函数调用（即 API 调用）可以大幅提升其性能，但由于不同 API 之间存在复杂的关系，函数调用仍然是一项极具挑战性的任务，尤其是在无需微调的上下文学习（context-learning）设定下。本文提出了“==Reverse Chain==”，一种==可控的、目标驱动的方法==，旨在仅通过提示词（prompts）就赋予 LLMs 操作外部 API 的能力。鉴于大多数 LLMs 的工具使用能力有限，Reverse Chain 将 LLMs 限制在仅执行简单任务上，例如 API Selection（API 选择）和 Argument Completion（参数补全）。此外，为了实现可控的多函数调用，Reverse Chain 采用了一种==基于逆向推理（backward reasoning）过程的通用规则==，该规则用于决定何时执行 API Selection 或 Argument Completion。为评估 LLMs 的多工具使用能力，我们开源了一个组合式多工具任务数据集，获取地址为 https://anonymous.4open.science/r/reverse-chain-8681。大量数值实验验证了 Reverse Chain 在管理多 API 调用方面的卓越能力。"
+      ]
+    },
+    {
+      "heading": "1 引言 / 1 Introduction",
+      "pageHint": 1,
+      "paragraphs": [
+        "近年来，大语言模型（LLMs）因其在各类任务中的出色表现而取得了令人瞩目的进展（Chowdhery et al., 2022; Brown et al., 2020; Scao et al., 2022; Wei et al., 2022a; Bubeck et al., 2023）。然而，受限于所存储和学习到的信息可能过时且未必适用于所有应用场景这一根本局限，LLMs 在处理某些专业化任务时仍面临困难。一种切实可行的解决方案是利用外部工具（即 API）来增强 LLMs。在这一架构下，LLMs 充当控制器，不仅需要理解用户意图，更重要的是==选择并编排合适的工具以完成任务==。",
+        "遗憾的是，LLMs 目前尚缺乏足够的成熟度来充分理解人类指令并高效地执行函数调用。许多研究致力于通过微调或上下文学习（in-context learning）方法来提升 LLMs 的函数调用能力（Patil et al., 2023; Qin et al., 2023; Schick et al., 2023; Tang et al., 2023; Parisi et al., 2022; Li et al., 2023; Liang et al., 2023; Song et al., 2023; Xu et al., 2023）。与微调相比，上下文学习方法无需针对每个新 API 重新训练一个全新模型，因而提供了更为直接且可扩展的解决方案。因此，==本文的首要目标是在上下文学习设定下增强 LLMs 的 API 规划能力==。",
+        "与上述聚焦于单工具任务（single-tool task）或独立多工具任务（independent multi-tool task，详见表 1）等较简单任务的研究不同，本文旨在提升 LLMs 处理更为复杂的==组合式多工具任务（compositional multi-tool task，详见表 1）==的能力。该类任务的执行需要调用多个可能相互依赖的 API，这在真实应用场景中十分常见，但也对 LLMs 的 API 规划提出了更大的挑战。值得注意的是，单工具任务和独立多工具任务均可被视为组合式多工具任务的子集，本文所提方法只需极少改动即可兼容处理这两类任务。所提方法对不同任务类型的泛化能力将在第 5 节中进行讨论。",
+        "在工具使用领域，已有多种提示技术得到探索。文献（Shen et al., 2023; Liang et al., 2023）引入了单步规划（One-step planning）算法，但其在复杂且存在歧义的场景下准确率往往较低。思维链（Chain of Thought，CoT）方法（Wei et al., 2022b）则通过带有中间推理的逐步规划来应对这一问题。这种被称为 CoT planning 的技术将任务分解为若干更简单的子任务，从而提升了推理能力与准确率。然而，如图 1(a) 所示，这类规划方法的局限性在于==中间阶段可能出现错误==：尽管规划的最后一步旨在达成最终目标，但中间规划步骤的差错仍会导致执行失败。例如，在表 1 所示的组合式多工具任务场景中，若 `destination` 参数值被错误解析（如 `destination = 'None'`），则显然无法成功执行 `BookFlight`。为弥补这一缺陷，（Yao et al., 2022）提出的 ReAct 通过将动作（actions）与观察（observations）相结合来改进推理以获得更深入的洞察。在此基础上，部分工具学习项目（Song et al., 2023; Ruan et al., 2023）利用每一步的输出指导下一步决策。然而，如图 1(c) 所示，在多函数调用场景中，ReAct 尽管能成功执行每一步，却==可能无法沿着通往最终目标的正确推理路径前进==，结果偏离至错误终点并可能提前终止。例如，在上述场景中，ReAct 的执行流程可能是：`GetUserDestination(userName='Lucas') -> destination, flight_ID = FindFlight(destination) -> Final Answer`，由于最后一个 API `BookFlight` 未被执行，该任务实际上并未完成。",
+        "【表 1 内容】\\n- 单工具（Single-tool）：示例“纽约的天气怎么样？”｜API 规划：`getWearther(city='New York')`\\n- 独立多工具（Independent multi-tool）：示例“纽约的天气怎么样？我的下一场会议是什么时候？”｜API 规划：`getWearther(city='New York')`；`showCalendar(event='next meeting')`\\n- 组合式多工具（Compositional multi-tool）：示例“我是 Lucas，你能查一趟飞往我目的地的航班并预订吗？”｜API 规划：`BookFlight(flight_ID=FindFlight(destination=GetUserDestination(userName='Lucas')))`",
+        "表 1：按所需工具数量及其在任务执行中的依赖关系划分的不同任务类型。",
+        "图 1：在多 API 规划任务中，我们的 Reverse Chain 与单步/CoT Planning 及 ReAct 的对比。",
+        "综上所述，单步/CoT 规划和 ReAct 均面临严峻的可控性挑战：这些方法的每一步都表现出高度的==不可预测性与不确定性==。错误的思考（thought）或动作（action）会不断传播误差，进而导致错误的求解路径或偏离最终目标。之所以会出现这一问题，是因为这些方法都是从头出发、正向推进至最终目标，从而使 LLM 独自承担了全部规划负担。",
+        "为解决上述问题，我们提出了一种可控且通用的框架，称为 Reverse Chain。该框架包含一条通用规则以及两个围绕提示 LLM 构建的核心模块：API Selection（API 选择）和 Argument Completion（参数补全）。具体而言，Reverse Chain 中的通用规则==以逆向方式执行多 API 规划任务==：它首先为任务选择最终执行的 API，随后通过从用户查询与上下文中提取值，或借助其他 API 的输出，来补全该 API 所需的参数；当在参数补全阶段选定了新的 API 时，上述过程将重复执行。该过程不断迭代，直至所有 API 的全部参数均被填充完毕。与以往工作相比，Reverse Chain 具有以下三大主要优势：1. 逆向推理（Backward reasoning），从最终目标出发，避免规划过程偏离至错误方向（这在 ReAct 中尤为常见），从而确保最终目标的正确性；2. 由规则主导的逐步分解使整个过程可控，每个阶段均为前向-（本页原文截断于此）",
+        "可执行，从而有效避免了单步规划或 CoT 规划中常见的错误（例如中间阶段出错）。3. ==LLM 的任务被简化为仅需选择 API 和填充参数，从而规避了复杂的规划过程==。这一策略有效利用了现有 LLM 的优势与能力，而无需依赖过强的推理能力。",
+        "综上所述，本文的贡献如下：",
+        "1. 本文提出了 Reverse Chain，这是一个简洁的框架，用于在上下文学习（in-context-learning）设定下提升 LLM 的 API 规划能力。通过采用逆向推理机制与分步求解方法，整个过程变得更加易于管理和可控。",
+        "2. 据我们所知，本文是==首次聚焦于组合式多工具任务（compositional multi-tool task）的 API 规划研究==。为了评估 LLM 处理此类任务的能力，我们构建了一个包含 ==825 个 API 和 1550 个实例==的高质量数据集，该数据集利用 GPT-4（OpenAI, 2023）自动构建而成。此外，我们还开发了一个基于 GPT-4 的自动评估器，以实现高效评估。",
+        "3. 我们开展了大量实验，证明了 Reverse Chain 方法在多 API 调用任务中的优越性，其性能超越了现有的最先进上下文学习方法，例如 CoT 和 ReAct。"
+      ]
+    },
+    {
+      "heading": "2 相关工作 / Related Work",
+      "pageHint": 3,
+      "paragraphs": [
+        "**工具学习（Tool Learning）** 随着以 Toolformer 为代表的模型引领潮流（Schick et al., 2023; Nakano et al., 2021），关于 LLM 工具使用的讨论显著增多。现有方法可分为两类。第一类侧重于通过使用专门的数据集进行微调，来增强语言模型针对特定工具的能力（Patil et al., 2023; Qin et al., 2023; Schick et al., 2023; Tang et al., 2023; Parisi et al., 2022; Yang et al., 2023; Qian et al., 2023）。第二类则直接利用 LLM 的固有能力，通过提示它们与各种工具交互，涵盖范围从 AI 模型（Shen et al., 2023; Wu et al., 2023）到更通用的工具集（Li et al., 2023; Liang et al., 2023; Song et al., 2023; Xu et al., 2023）。总体而言，基于提示的方法更简单且更具可扩展性，但与微调方法相比仍有显著差距，因此本研究旨在增强提示方法的 API 规划能力。值得注意的是，尽管上述研究引入了大量工具学习数据集，但它们主要涵盖相对简单的任务，聚焦于单工具任务或彼此独立的多工具任务。相比之下，==本文瞄准了一类名为组合式任务（compositional task）的更复杂任务，这类任务需要多个相互依赖的 API 协同完成==。",
+        "**提示 LLM（Prompting LLMs）** 诸如用于任务分解的 CoT（Wei et al., 2022b）以及将推理与行动相结合的 ReAct（Yao et al., 2022）等多种方法，增强了模型的通用提示能力。此外，还有许多专门针对工具使用而设计的规划方法。（Shen et al., 2023; Liang et al., 2023）首先直接生成解决方案大纲，随后选择并执行相关 API。DFSDT（Qin et al., 2023）可视为 ReAct 的改进版本，它使 LLM 能够评估不同的推理路径并选择最有前景的路径。RestGPT（Song et al., 2023）的工作流包含一个迭代的“规划与执行”循环。与此同时，（Ruan et al., 2023）采用顺序规划方法，将每一步的结果输入到下一步中。所有这些工作都要求 LLM 根据任务执行完整规划或分步规划。然而，本文提出的 Reverse Chain 通过让 LLM 仅专注于两项任务——API 选择和参数补全，极大地简化了任务复杂度。此外，==与以往从头逐步推进至最终目标的方法不同，Reverse Chain 从最终目标出发进行逆向推理，从而增强了可控性==。"
+      ]
+    },
+    {
+      "heading": "3 Reverse Chain：一种多 API 规划方法 / Reverse Chain: A Multi-API Planning Approach",
+      "pageHint": 3,
+      "paragraphs": [
+        "本研究的目标是根据用户查询和候选 API 生成有效的 API 规划。图 2 提供了一个详细示例：用户查询可以是诸如“Please help Jack book a meeting room from 9:00 am to 10:00 am（请帮 Jack 预订一间上午 9:00 至 10:00 的会议室）”的自然语言请求。API 池中的每个 API 都由其描述（description）、参数（arguments）和输出（output）来刻画。例如，API `RecommendRoom` 的功能描述为“Recommend the ID of an available meeting room（推荐一个可用会议室的 ID）”，参数为 `start_time` 和 `end_time`，输出为 `room_ID`。==一次成功的 API 规划包含两个部分：选择恰当的 API 以及正确填充所有参数==，其中参数值可以来自查询或上下文，也可以来自另一个 API 的输出。",
+        "图 2：Reverse Chain 在一个示例上的工作流程。",
+        "第 3.1 节概述了 Reverse Chain 的流程，而第 3.2 节则具体探讨了与 LLM 交互的两个模块：API 选择（API Selection）和参数补全（Argument Completion）。"
+      ]
+    },
+    {
+      "heading": "3.1 逆向链式推理 / Reverse Chaining",
+      "pageHint": 4,
+      "paragraphs": [
+        "与 CoT 和 ReAct 不同，Reverse Chain 以逆向方式执行任务分解，其==分步求解路径由一条通用规则预先定义==。值得注意的是，这条通用规则并不局限于特定类型的任务。",
+        "图 2 展示了将 Reverse Chain 应用于某条查询的 API 规划示例。首先，Reverse Chain 为给定任务选择最终的 API，这一步称为 API 选择（API Selection）。在此示例中，LLM 选择了名为 `BookRoom` 的 API 来匹配“预订会议室”这一任务。接下来，通过工程引导（engineering guidance）识别所选 API 的必需参数，例如 API `BookRoom` 有四个必需参数，即 `person_ID`、`room_ID`、`start_time` 和 `end_time`。参数填充有三种可能的途径，我们将这一过程定义为参数补全（Argument Completion）：",
+        "情形 1（Case 1）：直接从上下文和用户查询中提取参数值，例如 `start_time = 9:00 am`；",
+        "情形 2（Case 2）：当无法直接获取参数值时，Reverse Chain 会搜索另一个其输出能够补全缺失参数的潜在 API，例如参数 `person_ID` 可以从 API `Name2ID` 中获得；",
+        "情形 3（Case 3）：如果无法通过上述两种情形获取参数值，通用规则将直接向用户请求该参数值。",
+        "对于情形 2 中选出的内部 API，==Reverse Chain 会进行递归调用以补全这些 API 所需的参数==，例如 `Name2ID` 的必需参数是 `person_name`，而其值 ‘Jack’ 可通过参数补全中的情形 1 获得。该算法持续运行直到满足终止条件，即所有必需参数均已补全。最终，当一个 API 的所有必需参数都填充完毕后，该 API 即可按正向顺序执行以完成给定任务。"
+      ]
+    },
+    {
+      "heading": "3.2.1 API 选择 / API Selection",
+      "pageHint": 4,
+      "paragraphs": [
+        "在该模块中，LLM 通过分析任务描述以及……（原文于第 4 页末尾截断）"
+      ]
+    },
+    {
+      "heading": "续上节（3.2.1 API 选择 / API Selection）",
+      "pageHint": 5,
+      "paragraphs": [
+        "……API 候选集。该模块使用的具体提示词如图 3(a) 所示。在 Reverse Chain 中，API Selection 模块被应用于两种不同场景，其依据不同的任务描述与 API 候选集加以区分。第一种场景出现在选择最终目标 API（ultimate API）时：此时任务描述对应于用户查询，而 API 候选集指代 API Pool 中的全部 API。第二种场景则作为 Argument Completion 的子模块出现：当某个参数的值无法从用户查询或上下文中获取时，Reverse Chain 会选择一个输出能够填补该缺失参数的合适 API；在这类情况下，任务描述指代该未填充参数的描述。==通过变量类型匹配（涵盖 Time、Date、String 等），可以缩小 API 候选集的范围==，这一能力促进了更精细的筛选过程，从而带来了准确率的提升。"
+      ]
+    },
+    {
+      "heading": "3.2.2 参数补全 / Argument Completion",
+      "pageHint": 5,
+      "paragraphs": [
+        "在 API Selection 之后，借助工程化引导来确定所选 API 所需的参数。在该模块中，系统利用 LLM 结合查询、上下文以及 API 候选集中的信息来补全这些参数。==其执行遵循三种可能的结果==：",
+        "情况 1（Case 1）：直接从上下文或用户查询中提取参数值。",
+        "情况 2（Case 2）：使用另一个 API 来补全缺失的参数值，这表明 LLM 无法直接获取该参数值。需要注意的是，这个新引入的内部 API 的参数必须在执行前完成补全。",
+        "情况 3（Case 3）：返回 None，表明无法从上下文、用户查询以及潜在的 API 输出中获取该参数值。在这种情况下，通用规则（generic rule）将直接向用户请求该参数值。",
+        "我们对上述方法应用了针对性优化，相关细节将在第 4.2.2 节中进一步探讨。该模块所使用的优化后提示词如图 3(b) 所示。"
+      ]
+    },
+    {
+      "heading": "4 实验 / Experiments",
+      "pageHint": 5,
+      "paragraphs": [
+        "在本节中，我们开展了大量实验以探究 Reverse Chain 的性能。我们首先自动生成了一个评估数据集，对不同的上下文学习（in-context learning）方法在函数调用（function calling）上的表现进行基准测试，并定义了评估指标。在第 4.1 节中，为评估 Reverse Chain 的表现，我们将其 API 规划能力与当前 ChatGPT 上最先进的上下文学习方案进行了对比；第 4.2 节详述了一组旨在阐明 Reverse Chain 底层原理的消融实验；最后，第 4.3 节分析了促使 Reverse Chain 发挥效力的关键因素。",
+        "图 3：Reverse Chain 中用于 API Selection 与 Argument Completion 的提示词细节（当 LLM 为 ChatGPT 时）。",
+        "数据集（Dataset）：我们构建了一个用于评估组合式多工具任务（compositional multi-tool tasks）的数据集。在 self-instruct 范式（Wang et al., 2022）的指导下，该数据集基于 GPT-4 与 ChatGPT（gpt-3.5-turbo）自动生成，包含以下步骤：",
+        "1. 首先，从公开代码库中筛选 API，包括 API-Bank（Li et al., 2023）和 public-apis（https://github.com/public-apis/public-apis）。随后，我们人工构建了 20 个多样化的组合式多工具任务种子示例，每个示例包含三个部分：{API 及其描述，用户查询，系统响应}。附录 A.1 中的图 4 展示了一个具体的种子示例。",
+        "2. 这些种子实例被用作 GPT-4 的上下文示例，以生成更复杂的新样本。用于 GPT-4 的提示词详载于附录 A.2 的图 6 中，内容包括任务的总体描述、一个随机选取的种子示例以及预先规定的响应格式。随后，我们进行人工质量检查以过滤错误样本，过滤率达到 50%。生成的高质量样本将作为新的种子示例用于后续数据收集，并多次重复该过程。为提升数据集的多样性，GPT-4 的温度参数（temperature）设为 0.8。",
+        "3. 此外，我们利用 ChatGPT 来丰富 API 信息，并将样本统一标准化为 JSON 格式。附录 A.1 中的图 5 给出了一个详细示例。每个样本包含字段：{APIs, Query, Label}，其中 APIs 中的每个 API 均表示为包含字段 {name, description, arguments, output, format} 的 JSON 对象。值得注意的是，{arguments, output, format} 这些字段是基于已有信息生成的，对应的提示词在附录 A.2 的图 7 中给出。",
+        "值得一提的是，该数据集==共包含横跨 20 个类别的 825 个独立 API，总计 1550 条标注实例==，各类别详情见附录 A.1 的表 7。针对组合式多工具任务，样本依据 API 嵌套复杂度被划分为三个层级：Level-1 为两层 API 嵌套，包含 798 条实例；Level-2 为三层 API 嵌套，包含 693 条实例；Level-3 为四层以上 API 嵌套，包含 59 条实例。每条实例平均包含 2.93 次函数调用。显然，该合成数据集非常适合用于评估，原因在于：1. 自动化数据生成保证了数据的无偏性；2. 这些 API 分布在不同领域，能够准确反映真实世界场景；3. 组合式多工具任务中涵盖了不同嵌套层级，确保了丰富的多样性。",
+        "基线方法（Baseline）：为了对 Reverse Chain 进行基准测试，我们以 ChatGPT 作为底层 LLM，将其性能与其他五种上下文学习方法进行对比：Zero-Shot、Few-Shot、Zero-Shot-CoT、Few-Shot-CoT 以及 ReAct。每种方法都将 API 数据整合进提示词中，利用 LLM 的上下文学习能力完成 API 规划。Zero-Shot 方法在提示词中仅使用 API 信息与用户查询；Few-Shot 在提示词中增加了额外示例；Zero-Shot-CoT 加入了分步指令；而 Few-Shot-CoT 则在示例的这些步骤中添加了解释说明。ReAct 通过 langchain 框架实现，采用（thought, action, observation）格式来执行任务。这些方法的提示词示例可在附录 A.3 中找到。实验在两个 LLM 上进行：采用 gpt-3.5-turbo-0301 检查点的 GPT-3.5-turbo，温度参数设为 0.1。",
+        "评估指标（Metrics）：我们采用准确率（accuracy）作为指标来评估 API 规划，该指标包含两个方面：API 名称（API name）与 API 参数（API arguments）。参数的值由直接填值或调用另一个 API 组成。",
+        "鉴于不同方案输出格式的多样性，我们排除了效率低下的简单字符串匹配以及耗时的人工标注，转而使用 GPT-4 构建了一个高效的自动评估器。我们为每种基线方法量身定制了提示词以匹配其输出特征，相关提示词见附录 A.4。我们人工测试了 200 条样本，将人工标注与 GPT-4 评估结果进行对比，发现 ==GPT-4 评估器与人工评估之间呈现出高达 89% 的相关性==。"
+      ]
+    },
+    {
+      "heading": "4.1 主要结果 / Main Results",
+      "pageHint": 6,
+      "paragraphs": [
+        "在整个实验过程中，提示词中给定的 API 候选集仅包含完成给定任务所需的 API，因为本文的重点主要在于评估 LLM 生成正确 API 调用的能力，而非 API 检索能力。表 2 对比了不同上下文学习方法的准确率。==在 Zero-Shot 设置下，LLM 的 API 规划准确率约为 68.97%；尽管 Few-Shot 方法将其提升至 81.87%，但引入思维链（Chains of Thought, CoT）后，Few-Shot-CoT 的性能进一步跃升至 87.16%==，这表明分解复杂任务具有显著益处。ReAct 策略凭借其推理-行动-观察（reasoning-action-observation）方法，也在零样本方法基础上有所提升。然而，表现最为突出的是 Reverse Chain 方法，它通过将多 API 调用问题简化为两个更简单的任务（API Selection 与 Argument Completion）并采用目标驱动的方法，从而最大限度地降低了不确定性，超越了所有其他方法。令人印象深刻的是，Reverse Chain 即便在零样本配置（zero-shot con-……",
+        "| Method | level 1 | level 2 | level 3 | Overall |\n| --- | --- | --- | --- | --- |\n| Zero-Shot | 72.06 | 67.68 | 42.37 | 68.97 |\n| Few-Shot | 86.46 | 77.48 | 71.18 | 81.87 |\n| Zero-Shot-CoT | 82.45 | 81.38 | 57.62 | 81.29 |\n| Few-Shot-CoT | 89.72 | 85.71 | 66.10 | 87.16 |\n| ReAct | 72.68 | 69.11 | 45.76 | 70.06 |\n| Reverse Chain | 93.99 | 90.33 | 86.44 | 92.06 |",
+        "表 2：不同上下文学习（in-context learning）方法的评估结果。我们可以观察到，所提出的 ==Reverse Chain 超越了所有其他方法==。",
+        "（接上页）……（上下文学习方法）均超越了 Few-Shot-CoT 和 Few-Shot 方法。此外，表 2 展示了不同层级 API 规划的实验结果，其中层级越高表示难度越大。正如预期，随着 API 规划复杂度的攀升，所有方法的错误率均有所上升。在这些更具挑战性的场景中，==Reverse Chain 方法相较于其他方法展现出更为显著的提升==。这一显著差距凸显了其在处理复杂多 API 调用任务时的鲁棒性与有效性。"
+      ]
+    },
+    {
+      "heading": "4.2 消融实验 / Ablation Study",
+      "pageHint": 7,
+      "paragraphs": [
+        "在本节中，我们主要聚焦于探讨 LLM 的创造力以及不同的参数补全（argument completion）策略对 Reverse Chain 性能的影响。相关实验均在 GPT-3.5-turbo 上进行。"
+      ]
+    },
+    {
+      "heading": "4.2.1 LLM 的创造力与想象力对 Reverse Chain 的影响 / Creativity and imagination of LLMs on Reverse Chain",
+      "pageHint": 7,
+      "paragraphs": [
+        "我们首先研究了 LLM 的温度（temperature）参数对 Reverse Chain 的影响。温度控制着 LLM 输出的随机性：较低的温度会带来更加聚焦且确定性的回复，而较高的温度则会生成更加多样化且富有创造力的回答。表 3 显示，==Reverse Chain 在较低温度下表现更佳==，而当其倾向于追求更具创造力的回复时，准确率反而下降。这是合乎情理的，因为我们需要 LLM 做出理性且准确的决策。",
+        "| Method | level 1 | level 2 | level 3 | Overall |\n| --- | --- | --- | --- | --- |\n| T=0.1 | 93.99 | 90.33 | 86.44 | 92.06 |\n| T=0.5 | 78.45 | 59.88 | 59.32 | 69.42 |\n| T=1 | 69.80 | 50.50 | 49.15 | 60.39 |",
+        "表 3：LLM 不同温度对 Reverse Chain 性能的影响。T 表示 ChatGPT 的温度参数。"
+      ]
+    },
+    {
+      "heading": "4.2.2 参数补全优化 / Argument Completion Optimization",
+      "pageHint": 7,
+      "paragraphs": [
+        "| Method | Overall |\n| --- | --- |\n| Reverse Chain | 92.06 |\n| Reverse Chain_one-by-one | 74.19 |\n| Reverse Chain_three-step | 38.71 |",
+        "表 4：关于 Reverse Chain 中参数补全设计的消融实验。",
+        "在这一部分中，我们开展了一系列消融实验，以检验 Reverse Chain 算法研发过程中的各项优化措施。此处讨论的优化主要集中在参数补全（Argument Completion）阶段。",
+        "**Reverse Chain_one-by-one**：在现有的 Reverse Chain 方法中，LLM 会同时提取所有参数的结果。另一种替代策略是按顺序逐个处理每个参数的补全，我们将这种方法称为 Reverse Chain_one-by-one。例如，API `FlightBooking` 有两个参数：`departure_point` 和 `destination`。标准 Reverse Chain 会同时补全 `departure_point` 和 `destination` 两个参数，而 Reverse Chain_one-by-one 则会先填充参数 `departure_point`，然后再填充 `destination`。",
+        "表 4 显示，==Reverse Chain 取得了 92.06% 的准确率，超过了 Reverse Chain_one-by-one 的 74.19%==。造成这一性能差异的原因在于，Reverse Chain 中的 LLM 在参数补全过程中能够获取所有未填充参数的完整信息。这种全局视角使得参数填充更加精确、准确。以 API `FlightBooking` 和用户查询“help me book a flight from London to Los Angeles”为例，表 5 展示了在 Reverse Chain_one-by-one 中，两个参数都错误地提取了“London”作为取值，因为 LLM 将查询中的地点误解为了目的地。相反，Reverse Chain 能够识别出 `departure_point` 和 `destination` 这两个独立参数，从而准确区分查询中的两个地点。",
+        "除了具备更优的性能外，Reverse Chain 在时间和计算资源方面也更加高效，因为它仅需与 LLM 进行一次交互。",
+        "**Reverse Chain_three-step**：下面看一个示例：用户查询为“help Jack book a meeting room”，需要为 API `BookRoom` 填充 `person_ID` 参数。在标准 Reverse Chain 的参数补全步骤中，LLM 可以同时看到查询和候选 API 集合，从而能够直接从查询中提取参数值，或者选择对应的 API。然而，在 Reverse Chain_three-step 设置下，参数补全被进一步拆分为两个步骤：首先，仅向 LLM 提供查询以进行值提取，可能返回提取出的值或“None”；如果返回“None”，则再进入 API 选择阶段，从候选 API 集合中进行选择。",
+        "| | departure | destination |\n| --- | --- | --- |\n| One-by-one | London | London (wrong) |\n| Reverse Chain | London | Los Angeles |",
+        "表 5：Reverse Chain_one-by-one 与 Reverse Chain 的对比示例。",
+        "表 4 显示，==Reverse Chain_three-step 仅达到 38.71% 的准确率==。这主要是因为在值提取步骤中缺乏 API 信息，导致即便确定性很低，模型也往往会强行提取出错误的值。在上述示例中，LLM 错误地将“Jack”识别为 `person_ID` 的值。鉴于 `person_id` 这一概念本身较为模糊，产生这种混淆并不令人意外。然而，当掌握了 API 信息后，LLM 就能够分辨应当调用 API 还是直接提取参数值，从而提升准确率。例如，LLM 可能会发现 `person_ID` 可以通过 API `PersonName2ID` 获取，进而舍弃被错误提取出来的“Jack”。"
+      ]
+    },
+    {
+      "heading": "4.3 为什么 Reverse Chain 有效？ / Why Reverse Chain works?",
+      "pageHint": 8,
+      "paragraphs": [
+        "| Method | Wrong Final Tool | Wrong Argument |\n| --- | --- | --- |\n| Zero-Shot | 33 | 132 |\n| Few-Shot | 29 | 75 |\n| Zero-Shot-CoT | 36 | 68 |\n| Few-Shot-CoT | 22 | 58 |\n| ReAct | 91 | 70 |\n| Reverse Chain | 20 | 40 |",
+        "表 6：所有方法的错误原因统计。",
+        "在本节中，我们剖析 API 规划中的常见错误，并说明 Reverse Chain 方法如何缓解这些错误以取得更优结果。我们通过人工审查将错误归纳为两大主要类型：`Wrong Final Tool`（最终工具错误）和 `Wrong Argument`（参数错误），具体统计详见表 6。该统计基于随机抽样的 500 个实例完成。",
+        "`Wrong Final Tool` 发生在最终 API 缺失的情况下，这会导致 API 调用过早或错误终止以及指令执行不完整。这类错误在所有对比方法中都很普遍，因为它们倾向于从头开始规划，从而增加了偏离最终目标的可能性。尤其是 ReAct，由于其“思考-行动-观察”（thought-action-observation）机制缺乏全局规划，更容易犯这类错误。==Reverse Chain 通过基于最终目标进行逆向规划，最大程度地减少了此类错误==（除非用户查询的最终意图本身存在歧义）。",
+        "第二类错误 `Wrong Argument` 在规划类方法中占主导地位，可进一步细分为 `Wrong Argument_API` 和 `Wrong Argument_Value`。当某个必填参数本应是另一个 API 的输出，但预测结果却绕过了该 API、直接填入错误的值时，就会发生 `Wrong Argument_API` 错误。例如，正确的参数应为 `person_ID = PersonName2ID(name='Jack')`，但预测结果却错误地输入了 `person_ID='Jack'`。这种错误往往源于中间规划步骤中的失误。在 Reverse Chain 的参数补全阶段，借助第 4.2.2 节所述的优化方法，允许 LLM 在调用 API 与直接提取参数值之间做出选择，从而能够大幅减少此类错误。`Wrong Argument_Value` 则涉及为参数提取了错误的取值，关于 Reverse Chain 在这方面的具体案例及优化策略已在第 4.2.2 节中讨论。"
+      ]
+    },
+    {
+      "heading": "5 结论 / Conclusion",
+      "pageHint": 8,
+      "paragraphs": [
+        "本文提出了 Reverse Chain，一种简洁且目标驱动的方法，旨在赋能 LLM 在上下文学习（in-context learning）设置下与外部 API 进行交互。==通过实施逆向推理策略与一条通用规则，Reverse Chain 有效地将复杂的函数调用难题拆解为 LLM 的两项基础任务：API 选择与参数补全==。此外，我们收集了一个组合式多工具（compositional multi-tool）数据集用于评估。大量实验表明，Reverse Chain 显著提升了现有 LLM（ChatGPT）的工具使用能力，取得了优于 CoT 和 ReAct 等方法的表现。",
+        "尽管当前工作聚焦于组合式多工具任务，但它也可以轻松扩展到其他类型的任务中。例如，对于独立多工具（independent multi-tool）任务，在任务开始阶段识别出各个子意图（即意图识别 Intent Detection，这是 NLP 领域一个非常成熟且拥有众多稳健解决方案的问题）之后，我们便可以针对识别出的每个子任务分别执行 Reverse Chain 流程。"
+      ]
+    },
+    {
+      "heading": "6 局限性 / Limitations",
+      "pageHint": 10,
+      "paragraphs": [
+        "我们指出了当前工作中的若干局限性，这些局限性可在未来工作中加以解决：",
+        "• 由于上下文长度限制，上下文学习方法通常难以处理大量的候选 API。可以采用类似于（Qin et al., 2023）的方案，即==在流程起始阶段引入检索模块==。",
+        "• 尽管我们的实验表明 Reverse Chain 在性能上超越了其他上下文学习方法，但它确实需要更多次地调用 LLM。这凸显了==性能提升与计算资源消耗增加之间的权衡==。"
+      ]
+    }
+  ]
+}

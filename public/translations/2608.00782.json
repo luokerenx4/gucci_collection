@@ -1,0 +1,193 @@
+{
+  "id": "2608.00782",
+  "titleZh": "在失败处蒸馏：从自适应教师指导中恢复负向零方差强化学习组的学习信号",
+  "takeaways": [
+    "剖析朴素 GRPO+OPD 失效的三大根因：样本均质化、==教师能力上限（过早收敛）==与==优势不对称==。",
+    "提出 ==RSTG==：仅在全错负向零方差组按教师置信度加权蒸馏，以 Soft-OR 选关键 Token 并辅以教师正确轨迹 SFT。",
+    "只用 ==3.63%== 精选样本即胜过全量 OPD，数学与代码基准较朴素 GRPO+OPD 分别提升 ==+4.02%== 与 ==+3.05%==。"
+  ],
+  "bodyPages": 9,
+  "fullText": true,
+  "sections": [
+    {
+      "heading": "论文标题与作者信息 / Title & Authors",
+      "pageHint": 1,
+      "paragraphs": [
+        "**在失败之处蒸馏：从自适应教师指导中恢复负向 RL 组的学习信号**（Distill Where You Fail: Recovering Learning Signals of Negative RL-Groups from Adaptive Teacher Guidance）",
+        "Zhuowen Han¹，Jinwei Xiao²，Zhengxi Lu²，Renren Jin¹，Zhiyuan Yao²，Yuxin Liu²，Hongyan Hao²，Yueqing Sun²，Yu Yang²，Qi Gu²，Xunliang Cai²，Deyi Xiong¹, †",
+        "¹ 天津大学计算机科学与技术学院 TJUNLP 实验室（TJUNLP Lab, School of Computer Science and Technology, Tianjin University）；² 美团 Longcat 团队（Meituan Longcat Team）",
+        "`{zwhan, dyxiong}@tju.edu.cn`，`guqi03@meituan.com`（† 通讯作者）"
+      ]
+    },
+    {
+      "heading": "摘要 / Abstract",
+      "pageHint": 1,
+      "paragraphs": [
+        "基于可验证奖励的强化学习（RLVR）已成为大语言模型（LLMs）后训练的标准范式。尽管群体相对策略优化（GRPO）得到了广泛应用，但它受限于稀疏奖励信号，且当同一组内的所有回答都获得相同奖励时，梯度会完全消失。同策略蒸馏（OPD）通过由教师模型提供稠密的 token 级监督，为这一问题提供了自然的补救方案。然而，将 GRPO 与 OPD 简单结合会导致性能下降，其背后存在三个深层原因：并非所有样本都能从蒸馏中获益；过快拟合教师模型会削弱 RL 的探索能力；此外，OPD 的优势值具有不对称性，会抑制绝大多数 token。为应对这些挑战，我们提出了 ==RSTG（Recovering Learning Signals via Adaptive Teacher Guidance，通过自适应教师指导恢复学习信号）==，能够在最关键之处选择性地精准实施蒸馏。在样本层面，OPD 仅限于负向零方差提示词（negative zero-variance prompts），且每个样本均依据教师模型的置信度得分进行加权；在 token 层面，蒸馏仅针对学生模型高熵或师生分布散度较大的 token。我们进一步利用教师模型生成的正确轨迹开展监督微调（SFT）以增强训练，从而在 RL 无法产生梯度的地方注入正向梯度信号。实验表明，==RSTG 在数学任务上大幅超越朴素 GRPO+OPD 达 +4.02%，在代码任务上超越 +3.05%==。"
+      ]
+    },
+    {
+      "heading": "1 引言 / Introduction",
+      "pageHint": 1,
+      "paragraphs": [
+        "通过基于可验证奖励的强化学习（RLVR）对大语言模型进行后训练，已成为提升推理能力的标准方法（Team, 2025b; DeepSeek-AI, 2025; Team, 2025a）。在众多 RLVR 方法中，群体相对策略优化（GRPO；Shao et al., 2024）因其简洁性和稳定性而被广泛采用。GRPO 在一组采样轨迹（rollouts）内对结果奖励进行归一化，以估计一个统一应用于每个 token 的标量优势值，但这会导致奖励稀疏（Li et al., 2026c），并且==当所有采样轨迹全部正确或全部错误时会出现梯度消失==；我们将这两类提示词分别称为正向零方差提示词（positive zero-variance prompts）和负向零方差提示词（negative zero-variance prompts）（Zheng et al., 2025; Feng et al., 2025）。",
+        "图 1：MATH 数据集上的训练动态。朴素的 GRPO + OPD 组合效果不佳，而本文提出的 RSTG 取得了更高的性能。",
+        "近期研究逐渐转向同策略蒸馏（OPD；Agarwal et al., 2024; Gu et al., 2024），该方法让学生模型自主生成采样轨迹，并利用教师模型的逐 token 对数概率作为稠密奖励信号，天然地弥补了 GRPO 的局限性。一种直观的做法是将 GRPO 与 OPD 的损失函数直接相加，从而用 OPD 补充 GRPO（Agarwal et al., 2024）。然而，如图 1 所示，==这种朴素结合的效果反而逊于标准 GRPO==，即便对 OPD 系数采用退火调度策略（Xu et al., 2025），其结果依然不尽如人意。",
+        "我们找出了这种朴素结合失败的三个关键原因：（1）样本级均一性（Sample-level Uniformity）：并非所有样本都能从 OPD 中受益；教师模型指导的质量取决于其在给定样本上的熟练程度。（2）教师上限受限（Teacher-boundedness）：OPD 收敛迅速，且性能上限受限于教师模型的水平；==过早收敛至教师模型会严重削弱 RL 的探索能力==。（3）优势不对称性（Advantage Asymmetry）：由学生模型生成的 token 通常会被教师模型赋予较低的概率，导致大多数 token 级优势值为负（Fu et al., 2026; Jia et al., 2026; Ko et al., 2026; Lu et al., 2026），从而抑制学习信号。此外，OPD 本质上是局部的，它以学生模型生成的、可能本身就有误的前缀为条件，因而会产生不可靠的梯度（Fu et al., 2026）。",
+        "为解决上述局限性，我们提出了 RSTG（Recovering Learning Signals via Adaptive Teacher Guidance）。（1）样本选择（Sample Selection）：==仅在学生模型失败而教师模型成功的提示词上应用 OPD，只需使用全部数据的 3.63%，即可超越在所有样本上应用标准 OPD 的效果==。因此，我们仅在负向零方差提示词上应用 OPD（Le et al., 2025; Zheng et al., 2025），并根据教师模型对每个提示词的掌握程度对蒸馏信号进行加权。（2）Token 选择（Token Selection）：我们将 OPD 梯度更新限制在学生模型具有高熵或师生分布散度较大的 token 上，从而减缓收敛速度并降低梯度噪声。（3）辅助 SFT（Auxiliary SFT）：在负向零方差提示词上，我们利用教师模型预先生成的正确轨迹进行 SFT，注入正向梯度信号并提供全局视角，以缓解 OPD 的局部性问题。",
+        "我们在 Qwen2.5 和 Qwen3 模型家族的数学与代码基准测试上验证了 RSTG。==RSTG 相比朴素 GRPO+OPD 取得了显著提升（数学任务 +4.02%，代码任务 +3.05%）==，同时也缓解了优势不对称性，减缓了向教师模型的收敛速率，并避免了回答长度的骤然膨胀。",
+        "综上所述，本文的贡献如下：\n• 我们明确了 OPD 的适用范围，并揭示了教师模型熟练程度对其有效性的影响。\n• 我们提出了 RSTG，实现了 GRPO 与 OPD 的高效融合。"
+      ]
+    },
+    {
+      "heading": "2 相关工作 / Related Work",
+      "pageHint": 2,
+      "paragraphs": [
+        "**同策略蒸馏（OPD）。** 知识蒸馏（Hinton et al., 2015）将能力从教师模型迁移到学生模型。OPD（Agarwal et al., 2024; Gu et al., 2024; Ko et al., 2026）从学生模型采样轨迹，并将其与教师模型的 token 级 logit 分布对齐，从而提供稠密的同策略监督，天然地补充了 GRPO。目前存在两种主流范式：GKD 风格的 OPD 直接将 token 级 KL 散度用作训练损失（Agarwal et al., 2024）；而 PG 风格的 OPD 则将逐 token 的逆向 KL 散度（reverse KL）视为稠密奖励信号，通过策略梯度更新学生模型，其优势值定义为逆向 KL 散度的负值（Ko et al., 2026; Yang et al., 2026a）。==本文采用后者，因为它能自然地统一到 RL 框架之中==（Yang et al., 2026b）。",
+        "**结合 RL 与 OPD。** 先前研究已探索过将 RL 与知识蒸馏相结合，以同时利用奖励信号和教师监督。GKD（Agarwal et al., 2024）首次在文本摘要任务中探索了这种统一，KDRL（Xu et al., 2025）进一步拓展了这一方向。近期，越来越多研究考察了将 RL 与同策略自蒸馏（OPSD）结合的方法（Yang et al., 2026a; Li et al., 2026a; Lu et al., 2026）。然而，这一范式仍面临严峻挑战，现有方法在更广泛的模型与实验设置下往往会失效。RSTG 旨在使这种结合更加稳健和有效。"
+      ]
+    },
+    {
+      "heading": "3 预备知识 / Preliminaries",
+      "pageHint": 2,
+      "paragraphs": [
+        "令 $D$ 表示输入分布，$\\pi_\\theta$ 和 $\\pi_*$ 分别表示学生策略和教师策略。我们将以下三种方法统一在一个通用的强化学习框架下。"
+      ]
+    },
+    {
+      "heading": "3.1 群体相对策略优化 / Group Relative Policy Optimization",
+      "pageHint": 2,
+      "paragraphs": [
+        "RL 目标函数可表述为：\n$$J_{\\mathrm{RL}}(\\theta) = \\max_\\theta \\mathbb{E}_{x \\sim D,\\, y \\sim \\pi_\\theta(\\cdot|x)}\\, r(x, y), \\quad (1)$$\n其中轨迹 $y$ 从当前策略模型 $\\pi_\\theta$ 中采样得到，$r(x, y)$ 是用于衡量针对查询 $x$ 的回答序列 $y = (y_1, \\cdots, y_T)$ 质量的奖励函数。求解该目标的一种常用方法是应用策略梯度，利用如下形式的估计梯度来更新策略参数：\n$$\\nabla_\\theta J_{\\mathrm{RL}}(\\theta) = \\mathbb{E}_{x \\sim D,\\, y \\sim \\pi_\\theta(\\cdot|x)} \\left[ \\sum_{t=1}^T A_t \\nabla_\\theta \\log \\pi_\\theta(y_t \\mid x, y_{<t}) \\right], \\quad (2)$$",
+        "其中，$A_t$ 表示 token $y_t$ 相对于基线值的相对优势。PPO 等传统方法通过学习一个评论家（critic）来估计 $A_t$，这会带来显著的计算开销。群组相对策略优化（GRPO）省去了 PPO 中所需的额外价值函数近似器，而是将针对同一问题生成的多个采样输出的平均奖励作为基线。形式上，令 $\\pi_\\theta$ 为每个提示 $x$ 采样 $G$ 个回答 $\\{y_1, y_2, \\cdots, y_G\\}$。采用 token 级损失且不含 KL 惩罚项的 GRPO 优化目标为：\n\n$$J_{\\text{GRPO}}(\\theta) = \\mathbb{E}_{x \\sim \\mathcal{D},\\, \\{y^{(i)}\\}_{i=1}^G \\sim \\pi_{\\theta_{\\text{old}}}(\\cdot \\mid x)} \\left[ \\frac{1}{G} \\sum_{i=1}^G \\frac{1}{|y_i|} \\sum_{t=1}^{|y_i|} \\min\\left(r_{i,t}(\\theta) A_{i,t},\\, \\text{clip}(r_{i,t}(\\theta), 1 - \\varepsilon, 1 + \\varepsilon) A_{i,t}\\right) \\right], \\quad (3)$$\n\n其中 $r_{i,t}(\\theta) = \\frac{\\pi_\\theta(y_{i,t} \\mid x, y_{i,<t})}{\\pi_{\\theta_{\\text{old}}}(y_{i,t} \\mid x, y_{i,<t})}$，优势由 $A_{i,t} = \\frac{r(x, y^{(j)}) - \\text{mean}\\left(\\{r(x, y^{(j)})\\}_{j=1}^G\\right)}{\\text{std}\\left(\\{r(x, y^{(j)})\\}_{j=1}^G\\right)}$ 给出，且 $\\varepsilon$ 为裁剪超参数。"
+      ]
+    },
+    {
+      "heading": "3.2 同策略蒸馏 / On-Policy Distillation",
+      "pageHint": 3,
+      "paragraphs": [
+        "OPD 的核心思想是让学生模型自行生成轨迹，然后在这些由学生生成的轨迹上最小化学生与教师之间的逆向 KL 散度：\n\n$$J_{\\text{OPD}}(\\theta) = \\min_\\theta \\mathbb{E}_{x \\sim \\mathcal{D},\\, y \\sim \\pi_\\theta(\\cdot \\mid x)} \\left[ D_{\\text{KL}}(\\pi_\\theta(y \\mid x) \\parallel \\pi^*(y \\mid x)) \\right]. \\quad (4)$$",
+        "由此，我们可以得到 OPD 的梯度为：\n\n$$\\nabla_\\theta J_{\\text{OPD}}(\\theta) = \\mathbb{E}_{x \\sim \\mathcal{D},\\, y \\sim \\pi_\\theta(\\cdot \\mid x)} \\left[ \\sum_{t=1}^T \\left(\\log \\pi_\\theta(y_t \\mid x, y_{<t}) - \\log \\pi^*(y_t \\mid x, y_{<t})\\right) \\cdot \\nabla_\\theta \\log \\pi_\\theta(y_t \\mid x, y_{<t}) \\right]. \\quad (5)$$",
+        "公式 (17) 与公式 (2) 具有相同的形式，==将 OPD 统一到 RL 框架中，其中 $A_t^{\\text{OPD}} = -(\\log \\pi_\\theta(y_t \\mid x, y_{<t}) - \\log \\pi^*(y_t \\mid x, y_{<t}))$ 作为 OPD 的优势，从而实现 token 级别的信用分配==。详细推导过程见附录 A.1。"
+      ]
+    },
+    {
+      "heading": "3.3 监督微调 / Supervised Fine-Tuning",
+      "pageHint": 3,
+      "paragraphs": [
+        "监督微调（SFT）利用示范数据训练学生策略 $\\pi_\\theta$ 去模仿教师策略 $\\pi^*$。从信息论的角度来看，SFT 最小化的是教师与学生之间的前向 KL 散度，这与 OPD 所使用的逆向 KL 散度形成对比：\n\n$$J_{\\text{SFT}}(\\theta) = \\min_\\theta \\mathbb{E}_{x \\sim \\mathcal{D}} \\left[ D_{\\text{KL}}(\\pi^*(y \\mid x) \\parallel \\pi_\\theta(y \\mid x)) \\right]. \\quad (6)$$",
+        "忽略 $\\pi^*$ 的熵（与 $\\theta$ 无关），这等价于最大化教师轨迹的期望对数似然：\n\n$$\\max_\\theta \\mathbb{E}_{x \\sim \\mathcal{D},\\, y \\sim \\pi^*(\\cdot \\mid x)} \\left[ \\sum_{t=1}^T \\log \\pi_\\theta(y_t \\mid x, y_{<t}) \\right]. \\quad (7)$$",
+        "对 $\\theta$ 求梯度可得：\n\n$$\\nabla_\\theta J_{\\text{SFT}}(\\theta) = \\mathbb{E}_{x \\sim \\mathcal{D},\\, y \\sim \\pi^*(\\cdot \\mid x)} \\left[ \\sum_{t=1}^T 1 \\cdot \\nabla_\\theta \\log \\pi_\\theta(y_t \\mid x, y_{<t}) \\right]. \\quad (8)$$",
+        "将公式 (8) 与公式 (2) 中的一般策略梯度形式进行比较，SFT 可以优雅地作为一种异策略（off-policy）算法被统一到 RL 框架之中（Zhu et al., 2026; Wu et al., 2025）。具体而言，轨迹 $y$ 是从教师策略 $\\pi^*$ 而非当前活跃的学生策略 $\\pi_\\theta$ 中采样得到的，且优势函数被隐式地设为一个常数 $A_t^{\\text{SFT}} = 1$。这意味着==教师生成的每一个 token 都被视为黄金标准，获得统一的正向信用==。"
+      ]
+    },
+    {
+      "heading": "4 方法 / Method",
+      "pageHint": 3,
+      "paragraphs": [
+        "RSTG 的框架如图 2 所示。==当遇到负零方差提示（negative zero-variance prompt）时，RSTG 分支被激活；否则，遵循标准 GRPO 分支==。在 RSTG 内部，我们根据教师在给定提示上的置信度对 OPD 优势进行加权（§4.1），将 OPD 梯度更新限制在高质量 token 上（§4.2），并使用教师模型生成的参考答案执行 SFT（§4.3）。"
+      ]
+    },
+    {
+      "heading": "4.1 数据选择与教师引导的优势加权 / Data Selection and Teacher-Guided Advantage Weighting",
+      "pageHint": 3,
+      "paragraphs": [
+        "为研究数据难度与教师熟练程度对 OPD 的影响，我们根据模型性能将包含 57k 个样本的完整数据集 $\\mathcal{D}$ 划分为两个嵌套子集：（1）$\\mathcal{D}_{\\text{sw}}$（9k 个样本），其中学生在全部 8 次 rollout 中均失败（$\\text{mean@8} = 0$）；以及（2）$\\mathcal{D}_{\\text{swtr}}$（2k 个样本），即 $\\mathcal{D}_{\\text{sw}}$ 中教师取得满分成功率（$\\text{mean@8} = 1$）的子集。我们在数学基准上评估了这三种数据规模下的 OPD 表现（图 3）。结果得出了两项关键洞察：",
+        "图 2：RSTG 框架示意图。对于负零方差提示，应用 RSTG；否则，使用标准 GRPO。RSTG 根据教师的置信度对 OPD 优势进行加权，将梯度更新限制在高质量 token 上，并在教师生成的参考答案上执行 SFT。",
+        "发现 1（Finding 1）：在对于学生具有挑战性的任务（$\\mathcal{D}_{\\text{sw}}$）上进行训练，其效果优于在全量数据集（$\\mathcal{D}$）上进行训练。",
+        "发现 2（Finding 2）：将训练限制在教师表现优异的样本（$\\mathcal{D}_{\\text{swtr}}$）上，==仅使用 $\\mathcal{D}$ 中 3.63% 的数据即可取得最佳性能==。",
+        "这表明 OPD 对 RL 的互补作用应当专门引导至这一类样本上——它们自然对应于 GRPO 中的负零方差提示，在这类提示中所有 rollout 均失败，优势坍缩为零，导致没有训练信号留下。==OPD 通过提供 token 级别的优势，有效地恢复了这些丢失的梯度信号==。此外，我们还将教师置信度作为一种细粒度的加权机制融入到这一混合目标中。",
+        "图 3：Qwen3-1.7B-Instruct 在不同数据划分下通过 OPD 训练后在数学基准上的性能表现：原始全量集 $\\mathcal{D}$（Vanilla）、学生全错集 $\\mathcal{D}_{\\text{sw}}$（Student Wrong）、学生全错且教师全对集 $\\mathcal{D}_{\\text{swtr}}$（Student Wrong and Teacher Right）。",
+        "形式上，对于样本 $i$，令 $\\omega_i \\in [0, 1]$ 表示教师的 $\\text{mean@8}$ 分数，作为教师置信度的代理指标，用于动态缩放 token 级别的 OPD 优势。混合优势函数定义为：\n\n$$A_{i,t}^{\\text{Hybrid}} = \\begin{cases} \\beta \\cdot \\omega_i \\cdot A_{i,t}^{\\text{OPD}}, & \\text{if } r_j = 0,\\, \\forall j \\in G \\\\ A_{i,t}^{\\text{GRPO}}, & \\text{otherwise} \\end{cases} \\quad (9)$$\n\n其中 $A_{i,t}^{\\text{GRPO}}$ 表示标准 GRPO 优势，$A_{i,t}^{\\text{OPD}}$ 表示 OPD 优势，$\\beta$ 是控制 OPD 信号幅度的缩放超参数。加权系数 $\\omega_i$ 为教师更置信的样本 token 赋予更大的优化权重，从而带来更可靠的策略优化。"
+      ]
+    },
+    {
+      "heading": "4.2 通过 Token 选择缓解过早收敛 / Mitigating Premature Convergence via Token Selection",
+      "pageHint": 5,
+      "paragraphs": [
+        "我们筛选高质量 token，以减缓学生向教师收敛的速度并降低梯度噪声。受 TIP（Xu et al., 2026）启发，==我们识别出两类高价值 token：（1）高熵 token，此时学生处于不确定状态，通常代表关键的推理转折点；以及（2）师生差异较大的 token，它们往往承载着更丰富的信息==。",
+        "我们将学生在位置 $t$ 处的熵定义为：\n\n$$h_t = -\\sum_v p_{t,v} \\log p_{t,v}, \\quad (10)$$\n\n其中 $p_{t,v}$ 是学生在位置 $t$ 处对词表 token $v$ 的预测概率。教师-学生差异定义为：\n\n$$d_t = |A_{i,t}^{\\text{OPD}}|. \\quad (11)$$",
+        "具有较大 $h_t$ 或 $d_t$ 的 token 被视为高价值 token。我们通过 Soft-OR 形式将这两个准则结合起来（详见附录 A.2）。给定经过 min-max 归一化的 $\\hat{h}_t, \\hat{d}_t \\in [0, 1]$，选择分数为：\n\n$$s_t = \\hat{h}_t + \\hat{d}_t - \\hat{h}_t \\cdot \\hat{d}_t. \\quad (12)$$",
+        "随后，经过 token 掩码后的 OPD 优势定义为：\n\n$$\\hat{A}_{i,t}^{\\text{OPD}} = \\begin{cases} A_{i,t}^{\\text{OPD}}, & \\text{if } t \\in \\mathcal{S}_k \\\\ 0, & \\text{otherwise} \\end{cases} \\quad (13)$$\n\n其中 $\\mathcal{S}_k$ 表示按 $s_t$ 排序的前 $k\\%$ 的 token，从而==在降低梯度噪声的同时实现了对教师能力的渐进式蒸馏==。"
+      ]
+    },
+    {
+      "heading": "4.3 负零方差提示上的互补监督 / Complementary Supervision on Negative Zero-Variance Prompts",
+      "pageHint": 5,
+      "paragraphs": [
+        "这种优势不对称性在负零方差提示上会进一步加剧。如图 4 所示，==负零方差提示上的优势值在整个训练过程中始终比正零方差提示更负==，这反映出一种极具抑制性的优化信号——它只是惩罚学生，却无法提供任何朝向正确解的建设性引导。",
+        "图 4：训练过程中正零方差提示与负零方差提示上的 OPD 优势曲线。",
+        "为缓解 OPD 的这种优势不对称性，==我们在负零方差提示的训练目标中额外增加了一项在教师 $\\pi^*$ 预先生成的正确轨迹上计算的辅助 SFT 损失==。形式上，最终的训练目标定义为：\n\n$$J_{\\text{Final}}(\\theta) = \\begin{cases} J_{\\text{GRPO}}\\left(\\theta;\\, \\beta \\cdot \\omega_i \\cdot \\hat{A}_{i,t}^{\\text{OPD}}\\right) + \\beta \\cdot J_{\\text{SFT}}(\\theta), & \\text{if } r_j = 0,\\, \\forall j \\in G \\\\ J_{\\text{GRPO}}\\left(\\theta;\\, A_{i,t}^{\\text{GRPO}}\\right), & \\text{otherwise} \\end{cases} \\quad (14)$$\n\n其中 $J_{\\text{SFT}}$ 仅在负零方差提示上计算，且 $\\beta$ 与公式 (9) 中的 OPD 项共享，从而确保两个组成部分之间具有一致的正则化强度。",
+        "如第 3.3 节所述，该目标等价于为教师轨迹中的每一个 token 分配统一的正向优势 $A_t^{\\text{SFT}} = 1$，这==向 RL 无法产生学习信号的提示优化过程中注入了纯正向的梯度信号，从而将 OPD 优势空间向正方向偏移，缓解了优势不对称问题==，同时引入了全局视角信号，引导学生走向教师所展示的正确求解轨迹。"
+      ]
+    },
+    {
+      "heading": "5.1 实验设置 / Setup",
+      "pageHint": 5,
+      "paragraphs": [
+        "**模型（Models）** 我们在两个模型家族中采用了三组师生模型配对：\n- Qwen3（Team, 2025b）：Qwen3-1.7B-Instruct → Qwen3-4B-Instruct-2507（配对 ❶）；Qwen3-4B-Instruct → Qwen3-4B-Instruct-2507（配对 ❷）。\n- Qwen2.5（Yang et al., 2024）：Qwen2.5-3B-Instruct → Qwen2.5-14B-Instruct（配对 ❸）。",
+        "表 1：三个 Student-Teacher 模型对在 MATH 与 CODE 基准上的主要结果。表中标出了最优与次优结果。\n\n| Method | AIME24 | AIME25 | MATH500 | OLMPIAD | MATH AVG | APPS | MBPP+ | CODE AVG |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| **Student: Qwen3-1.7B-Instruct / Teacher: Qwen3-4B-Instruct-2507** | | | | | | | | |\n| Vanilla | 12.08 | 10.83 | 72.66 | 40.26 | 39.96 | 30.80 | 49.22 | 40.01 |\n| OPD | 32.29 | 20.62 | 84.32 | 53.46 | 47.67 | 32.41 | 75.10 | 53.76 |\n| GRPO | 34.79 | 27.71 | 88.64 | 55.15 | 51.57 | 50.39 | 69.66 | 60.03 |\n| GRPO+OPD | 35.21 | 26.88 | 88.27 | 55.13 | 51.37 | 57.03 | 72.06 | 64.55 |\n| ReLIFT | 35.21 | 30.42 | 88.65 | 55.79 | 52.52 | 60.17 | 60.98 | 60.58 |\n| RL-ZVP | 31.87 | 25.62 | 86.99 | 53.46 | 49.49 | 49.73 | 70.12 | 59.93 |\n| RSTG | 42.98 | 31.87 | 89.36 | 57.36 | 55.39 | 61.81 | 72.41 | 67.11 |\n| **Student: Qwen3-4B-Instruct / Teacher: Qwen3-4B-Instruct-2507** | | | | | | | | |\n| Vanilla | 24.38 | 18.33 | 83.84 | 52.20 | 44.69 | 43.93 | 74.22 | 59.08 |\n| OPD | 50.83 | 40.63 | 91.93 | 63.71 | 61.78 | 53.10 | 86.19 | 69.65 |\n| GRPO | 54.37 | 45.00 | 94.29 | 66.08 | 64.94 | 65.29 | 77.82 | 71.56 |\n| GRPO+OPD | 50.42 | 41.87 | 93.95 | 67.25 | 63.37 | 73.46 | 84.53 | 79.00 |\n| ReLIFT | 58.13 | 42.71 | 94.74 | 64.61 | 65.05 | 76.12 | 85.41 | 80.77 |\n| RL-ZVP | 50.42 | 42.71 | 93.54 | 63.41 | 62.52 | 68.16 | 82.98 | 75.57 |\n| RSTG | 57.08 | 47.92 | 95.30 | 67.24 | 66.89 | 75.68 | 88.42 | 82.05 |\n| **Student: Qwen2.5-3B-Instruct / Teacher: Qwen2.5-14B-Instruct** | | | | | | | | |\n| Vanilla | 4.58 | 1.25 | 62.14 | 27.04 | 23.75 | 16.60 | 62.84 | 39.72 |\n| OPD | 6.67 | 1.46 | 63.56 | 28.98 | 25.17 | 23.14 | 66.63 | 44.89 |\n| GRPO | 6.04 | 3.33 | 68.16 | 32.09 | 27.41 | 37.18 | 66.63 | 51.91 |\n| GRPO+OPD | 6.88 | 4.58 | 67.68 | 31.95 | 27.77 | 49.72 | 73.37 | 61.55 |\n| ReLIFT | 6.46 | 2.71 | 67.44 | 32.05 | 27.17 | 52.60 | 71.50 | 62.05 |\n| RL-ZVP | 6.46 | 3.33 | 67.24 | 31.72 | 27.19 | 42.03 | 71.01 | 57.52 |\n| RSTG | 8.33 | 5.42 | 68.14 | 32.74 | 28.66 | 53.01 | 74.03 | 63.52 |",
+        "图 5：从左至右分别为 Qwen3-1.7B-Instruct → Qwen3-4B-Instruct-2507、Qwen3-4B-Instruct → Qwen3-4B-Instruct-2507 以及 Qwen2.5-3B-Instruct → Qwen2.5-14B-Instruct 在 MATH500 上的性能表现。",
+        "数据集与评估指标（Dataset and Metrics）。在训练方面，我们对 DeepMath（He et al., 2025）数据集进行筛选，选取难度 ≥ 6 的 57K 条样本作为数学 RL 数据，并采用 Eurus-RL-Code（Cui et al., 2025）（25K 条样本）作为代码 RL 数据。在评估方面，我们使用 AIME 2024（MAA, 2024）、AIME 2025（MAA, 2025）、MATH-500（Gao et al., 2025）和 OLMPIAD Bench（He et al., 2024）评估数学推理能力，使用 APPS（Hendrycks et al., 2021）和 MBPP+（Liu et al., 2023）评估代码生成能力。我们将 temperature 设为 1.0、top-p 设为 1.0、最大生成长度设为 8,192，==对每道数学题采样 16 个解答、每道代码题采样 4 个解答==。更多细节见附录 A.3。",
+        "实现细节（Implementation Details）。我们将 batch size 设为 256，最大回复长度设为 8192，rollout 数量设为 8，学习率设为 $1 \\times 10^{-6}$，所有模型均关闭思考模式（thinking mode）。对于数学任务，训练共进行 550 步（每 epoch 222 步）；对于代码任务，训练共进行 400 步（每 epoch 98 步），两者均达到收敛。公式 (14) 中的系数 $\\beta$ 采用线性退火策略，其中 $\\beta_{\\text{init}} = 5 \\times 10^{-3}$、$\\delta = 5 \\times 10^{-5}$ 且 $\\beta_{\\text{min}} = 1 \\times 10^{-3}$。为构建 SFT 数据集，我们==预先从教师模型为每条 prompt 采样 $n = 8$ 条回复，并保留最短的正确回复作为参考==。更多细节与开销分析见附录 A.5。",
+        "基线方法（Baselines）。我们将本方法与五个基线进行对比：GRPO、OPD、GRPO+OPD（遵循与 KDRL（Xu et al., 2025）相同的配置，直接将 GRPO 损失与 OPD 损失相结合，详见附录 A.4）。由于本方法专门针对全负零方差 prompt（negative zero-variance prompts），我们还纳入了两条从负样本中学习的代表性基线方法：ReLIFT（Ma et al., 2025），在全负零方差 prompt 上使用真实答案进行 SFT；以及 RL-ZVP（Le et al., 2025），==针对全正和全负零方差 prompt 基于 token 级熵设计了一种非对称优势公式==，以提取有效的学习信号。鉴于我们的核心目标是突破强化学习的性能上限，除 OPD 外，上述所有基线方法均基于 GRPO 构建。"
+      ]
+    },
+    {
+      "heading": "5.2 主要结果 / Main Results",
+      "pageHint": 7,
+      "paragraphs": [
+        "表 1 展示了所有方法在四个数学推理基准和两个代码生成基准上的性能表现。",
+        "在数学任务上，朴素的 GRPO+OPD 往往略逊于标准 GRPO，在三个模型对上的性能变化分别为 -0.2%、-1.57% 和 +0.36%。相比之下，==RSTG 较朴素 GRPO+OPD 取得了显著提升，增益分别达到 +4.02%、+3.52% 和 +0.89%==，超越了几乎所有基线方法。",
+        "在代码生成任务上，朴素 GRPO+OPD 相较标准 GRPO 带来了明显改进，在三个模型对上的增益分别为 +4.52%、+7.44% 和 +9.64%。尽管如此，==RSTG 在朴素 GRPO+OPD 的基础上依然实现了一致的进一步提升，在三个模型对上的增益分别为 +2.56%、+3.05% 和 +1.97%==，几乎超越所有基线方法。",
+        "此外，我们观察到 ReLIFT 在各基线方法中表现相对较强，因为对于本质上极具挑战性的全负零方差 prompt，直接使用真实答案对模型进行监督是有效的。然而，该方法仅局限于离线模仿学习。OPD 通过在每个 token 生成步骤提供在线纠偏信号对此形成互补，而借助我们精心设计的组件（§5.5），==两个目标被有机结合并相互促进，从而实现了更高效的学习==。",
+        "图 5 以 MATH500 为代表性基准展示了所有方法的训练动态，其中 RSTG 在几乎每一个训练步上都优于所有基线方法。值得注意的是，对于模型对 2（Model Pair 2），由于教师模型与学生模型均为 4B 参数规模且能力差距相对较小，其性能增益相较于另外两个模型对没那么显著。更完整的训练曲线见附录 A.6。",
+        "图 6：以模型对 2 为代表性示例，对比训练过程中 RSTG 与朴素 GRPO+OPD 的优势值。"
+      ]
+    },
+    {
+      "heading": "5.3 优势的不对称性 / The Asymmetry of Advantage",
+      "pageHint": 7,
+      "paragraphs": [
+        "我们对比了训练过程中 RSTG 与朴素 GRPO+OPD 的优势演化情况。如图 6 所示，==RSTG 产生了更高的优势值，并缓解了 OPD 引入的优势不对称性==，从而使更多 token 能够获得正向学习信号。"
+      ]
+    },
+    {
+      "heading": "5.4 收敛速度与回复长度 / Convergence Speed and Response Length",
+      "pageHint": 7,
+      "paragraphs": [
+        "收敛速度（Convergence Speed）。我们采用教师模型与学生模型 top-$k$ token（$k = 16$）之间的重叠度 $M_{\\text{overlap}}$（Li et al., 2026b）来量化两者候选空间的对齐程度，该值越高表明学生模型对教师模型的拟合越紧密。我们监测这一指标以追踪学生模型向教师模型收敛的速度。在第 200 步时，标准 OPD 达到 69.7%，朴素 GRPO+OPD 达到 67.6%，而 ==RSTG 仅为 65.81%，表明 RSTG 减缓了向教师模型的收敛速度，从而为 RL 保留了更大的探索空间==。",
+        "回复长度（Response Length）。如图 7 所示，OPD 存在回复长度骤增的问题（Luo et al., 2026; Fu et al., 2026）。==我们的 RSTG 有效缓解了这一问题，将回复长度维持在与 GRPO 相当的水平==。"
+      ]
+    },
+    {
+      "heading": "5.5 消融实验 / Ablation Studies",
+      "pageHint": 7,
+      "paragraphs": [
+        "每个组件都发挥着至关重要的作用。以模型对 1（model pair 1）为例，我们从一个基础——（原文第 7 页在此处截断）",
+        "图 7：RSTG 与 OPD 在训练过程中回复长度（Response Length）的对比。",
+        "图 8：逐步引入 RSTG 各组件后在数学基准测试上的性能表现。由于 MATH500 的分数区间跨度较大，图中未将其绘出，但其已计入 AVG 平均值计算。",
+        "……基线出发，该基线在所有样本上简单地将 GRPO 与 OPD 损失直接结合，随后逐步融入我们提出的 RSTG 的各个组件。如图 8 所示，==每个组件都对整体性能做出了有意义的贡献==。详细结果见 Appendix A.7。",
+        "对 OPD 的精心设计不可或缺。当从 RSTG 中移除经过精心设计的 OPD 组件（具体而言即教师引导的优势加权与 token 选择）时，Pair 1 在数学基准上的==平均准确率降至 51.74%，甚至低于仅在 GRPO 之上应用 SFT 的方法（即 Table 1 中的 ReLIFT，52.52%）==。这一结果符合预期：若缺乏这些精心设计的组件，OPD 便无法作用于恰当的样本，而缺少 token 选择会导致模型过早向教师分布收敛，从而削弱其在 RL 训练期间的探索能力。这表明我们对 OPD 的设计选择是必不可少的。唯有在这些设计到位的情况下，OPD 与 SFT 才能有效融合，使模型既能通过 SFT 模仿教师的正确回复，又能在每个 token 生成步通过 OPD 获得细粒度的纠偏信号，进而实现更有效、更高效的训练。若缺乏如此精细的设计，OPD 甚至可能对整体性能产生负面影响。",
+        "表 2：不同 $\\beta$ 策略下在数学基准上的平均准确率。最优值以加粗显示。",
+        "| Method | AIME24 | AIME25 | MATH500 | OLMPIAD | AVG |\n| --- | --- | --- | --- | --- | --- |\n| $\\beta_{\\text{init}} = 5 \\times 10^{-3}$ | 35.21 | 26.88 | 88.27 | 55.13 | 51.37 |\n| $\\beta_{\\text{init}} = 1 \\times 10^{-2}$ | 36.04 | 26.46 | 87.35 | 54.01 | 50.97 |\n| $\\beta = 5 \\times 10^{-3}$ | 35.00 | 25.21 | 87.40 | 53.32 | 50.23 |\n| $\\beta = 5 \\times 10^{-2}$ | 34.79 | 24.58 | 86.55 | 52.18 | 49.53 |\n| $\\beta = 1 \\times 10^{-1}$ | 32.08 | 24.38 | 85.81 | 51.51 | 48.45 |",
+        "OPD 与 SFT 的系数 $\\beta$。我们研究了 $\\beta$ 的两种策略：常数策略与线性退火策略。对于常数策略，我们评估了多个固定的 $\\beta$ 值；对于线性退火策略，我们评估了多个不同的初始值 $\\beta_{\\text{init}}$。在两种情况下，OPD 均仅应用于负向零方差（negative zero-variance）提示词，不附带任何额外组件。结果见表 2。",
+        "常数 $\\beta$ 会持续损害性能，因为 OPD 的性能上限低于 GRPO。较大的 $\\beta$ 会导致模型对教师产生过拟合，并过早收敛至这一更低的性能上限。线性退火策略在初始值过大时同样存在这一问题，而初始值过小则会导致蒸馏信号过弱而难以奏效。因此，==我们最终采用 $\\beta_{\\text{init}} = 5 \\times 10^{-3}$ 作为最终选择==。由于 SFT 的强度与 OPD 保持一致，两项共享同一系数 $\\beta$。"
+      ]
+    },
+    {
+      "heading": "6 结论 / Conclusion",
+      "pageHint": 8,
+      "paragraphs": [
+        "为解决简单结合 GRPO 与 OPD 所导致的性能下降问题，我们提出了 RSTG。==该方法根据教师的熟练程度进行加权，有选择地将 OPD 应用于学生尚未掌握的困难样本上==。此外，RSTG 采用细粒度的 token 选择以放缓收敛速度并降低梯度噪声，同时引入辅助的 SFT 目标函数以注入正向梯度信号，并提供关于解空间的全局视角。在两个领域的基准测试以及三组模型配对上的实验证实，RSTG 相比标准 GRPO 与简单结合 GRPO+OPD 的基线均取得了持续提升。"
+      ]
+    },
+    {
+      "heading": "局限性 / Limitations",
+      "pageHint": 9,
+      "paragraphs": [
+        "我们在数学和代码两个领域开展了实验，证明了我们方法的泛化能力。尽管如此，我们期待在其他场景（例如智能体任务 agentic tasks）中探索其适用性。受限于算力约束以及 OPD 对教师与学生之间需存在显著能力差距的严格要求，==我们的实验是在现有资源条件下可行的最大规模上进行的==。我们预期 RSTG 在更大规模的模型上依然有效，并将此留待未来工作探索。"
+      ]
+    }
+  ]
+}

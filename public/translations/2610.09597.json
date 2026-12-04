@@ -1,0 +1,186 @@
+{
+  "id": "2610.09597",
+  "titleZh": "COPC：面向异步大语言模型强化学习的耦合离策略修正",
+  "takeaways": [
+    "揭示异步 RL 中的==“优势陈旧”现象==，证明策略权重与优势估计误差存在不可分离的乘性偏置与方差放大耦合。",
+    "提出 ==COPC==，将策略侧 Token 比率掩码与优势侧双边裁剪 TD 残差加权协同校准，显著提升训练稳定性。",
+    "在数学推理与搜索任务上超越最强异步基线 ==2.03 和 2.77 分==，并在 64 步滞后下维持 ==1.7 倍==加速。"
+  ],
+  "bodyPages": 10,
+  "fullText": true,
+  "sections": [
+    {
+      "heading": "COPC：面向异步大语言模型强化学习的耦合离策略修正 / COPC: Coupled Off-Policy Correction for Asynchronous LLM Reinforcement Learning",
+      "pageHint": 1,
+      "paragraphs": [
+        "Zicheng Hu^{1,2,3*}，Zhijian Zhou^1，Xuan Zhang^{1,2}，Yuchen Liu^1，Cheng Chen^3，Yuan Li^{1,2}，Qi Gu^2，Yan Feng^2，Hongyan Hao^{2†}，Chao Qu^{1†}",
+        "^1 复旦大学（Fudan University）　^2 美团（Meituan）　^3 华东师范大学（East China Normal University）\\nbaodenayane@gmail.com　haohongyan02@meituan.com　quchao@fudan.edu.cn\\n* 相关工作完成于美团实习期间。　† Hongyan Hao 与 Chao Qu 为共同通讯作者。"
+      ]
+    },
+    {
+      "heading": "摘要 / Abstract",
+      "pageHint": 1,
+      "paragraphs": [
+        "异步强化学习（Asynchronous RL）通过将轨迹采样生成（rollout generation）与策略优化解耦，提升了大语言模型（LLM）后训练阶段的吞吐量，但其代价是在陈旧轨迹（stale trajectories）上进行训练。现有方法主要通过在 actor 目标函数中进行重要性比率（importance-ratio）控制来解决 token 级的策略失配问题，即提供策略侧修正（policy-side correction）。我们指出仅靠这一机制并不充分，因为==优势函数估计会继承来自行为策略续写（behavior-policy continuations）的失配，我们将这一现象称为优势陈旧性（advantage staleness）==。这促使我们引入一种互补的优势侧修正（advantage-side correction），并由此引出一个核心问题：这两个修正通道如何相互作用，又应当如何协调二者的强度？我们针对一般的双通道 actor 更新推导了精确的偏差与方差分解，揭示了策略权重误差与优势估计误差之间存在不可分离的耦合关系：二者的相互作用会在偏差中诱发乘性误差项，而策略权重的平方则会放大梯度方差中的优势不确定性。这种耦合关系启发了一个可检验的假设：两个修正通道的较优参数配置应当协同设定，而非相互独立地选取。在上述分析的指导下，我们提出了耦合离策略修正（Coupled Off-Policy Correction, COPC）——一种将 token 级比率掩码（ratio masking）与基于 TD 残差双边裁剪比率加权的专用优势侧修正相结合的 actor–critic 方法，用于回报与优势估计。跨不同陈旧度水平的联合参数扫描为该假设提供了实证支持：改变其中一个修正参数的效果依赖于另一个参数的设定，甚至会随其变化而发生反转。COPC 在工具集成数学推理与搜索两类任务上均取得了已报道的最高性能，在每种设定下都超越了目前已报道的最强异步基线方法。COPC 还展现出优异的工程鲁棒性，具有宽广的高性能参数区域，并显著提升了训练稳定性。特别是在搜索设定下，它在整个训练过程中始终保持稳定，而多数参与评估的异步基线都在训练后期出现了性能崩塌。这些性能收益在 ==64 步策略陈旧度下依然保持，同时 COPC 相比异步 PPO 仅引入极低的单步耗时开销，并相对同步 PPO 保留了 1.7× 的单步加速比==。"
+      ]
+    },
+    {
+      "heading": "1 引言 / Introduction",
+      "pageHint": 1,
+      "paragraphs": [
+        "强化学习（RL）已成为利用偏好反馈与可验证奖励对大语言模型（LLMs）进行后训练的核心范式 [Ouyang et al., 2022, Shao et al., 2024, Guo et al., 2025]。然而，扩展强化学习的规模往往受限于昂贵的轨迹采样（rollout）过程——其完成时间会随回复长度及工具交互情况而波动，进而在同步训练下造成大量空闲时间。异步强化学习通过将轨迹采样生成与策略优化解耦来缓解这一瓶颈，使两个阶段能够并发执行 [Wu et al., 2025, Zhu et al., 2025, Fu et al., 2025]。这种时间重叠虽然提高了硬件利用率，但也引入了策略陈旧性（policy staleness），因为学习器（learner）是在由更早策略版本生成的轨迹上进行更新的。因此，在这种行为策略与学习策略失配（behavior–learner mismatch）的条件下实现有效学习，是发挥异步强化学习优势的关键所在。",
+        "随着轨迹相对于当前学习器策略变得越来越离策略（off-policy），策略滞后（policy lag）会破坏优化过程的稳定性 [Xu et al., 2026, Huang et al., 2026]。近期的异步 LLM-RL 方法主要通过在 actor 目标函数中进行 token 级重要性比率控制来缓解这一失配，例如采用裁剪（clipping）、掩码（masking）或相关的方差控制机制 [Guan et al., 2026, Zhao et al., 2026]；我们将这些机制统称为策略侧修正（policy-side correction）。然而，策略侧修正并不会修正优势估计：优势值仍然依赖于陈旧行为策略所生成的后续序列（continuations）。因此，==即便某个 token 获得了恰当的策略侧权重，其优势值依然绑定在陈旧行为策略的续写轨迹上，我们将这一现象称为优势陈旧性（advantage staleness）==。",
+        "优势陈旧性催生了一种直接作用于优势估计的互补性优势侧修正（advantage-side correction）。这在 actor 更新中形成了两个截然不同的通道：策略侧修正控制如何对离策略样本进行加权，而优势侧修正控制如何估计其学习信号。这引出了一个核心问题：",
+        "==这两个修正通道之间是否存在相互作用，又应当如何协调二者的强度？==",
+        "我们通过推导一般双通道 actor 更新的精确偏差与方差分解来回答前半部分问题。所得表达式揭示了一种不可分离的交互作用：策略权重误差与优势估计误差在偏差中呈乘性耦合，而策略权重的平方则在梯度方差中放大了条件优势的不确定性。因此，这两个修正通道通常无法相互独立地进行校准。尽管该分析并未直接给出最优协调法则，但它启发了一个具体且可检验的假设：==更强的策略侧失配控制应当配合较弱的优势侧修正，反之亦然==。",
+        "在这一分析的指引下，我们提出了耦合离策略修正（Coupled Off-Policy Correction, COPC）——一种 actor–critic 方法，==在策略侧采用 token 级比率掩码，在优势侧采用 TD 残差的双边裁剪比率加权==来实例化上述两个通道。后者为 critic 训练和 actor 优势估计生成经过修正的回报（corrected returns），同时暴露出一个独立的强度参数，以便在实践中与策略侧修正进行联合校准。",
+        "我们通过在多个陈旧度水平下开展系统的二维参数扫描来检验该协调假设。图 1 显示，较优的参数配置遵循我们所假设的协调模式，同时调节其中一个修正参数的效果在另一个参数取某一设定时能够提升性能，而在另一设定下却可能使性能下降。这一规律在各个陈旧度水平下均持续存在，为我们的协调假设以及理论分析所预测的跨通道耦合提供了实证支持。与此同时，优异的性能覆盖了参数空间中的宽广区域，表明该方法对精确超参数选择具备良好鲁棒性。基于这种鲁棒性，我们在主实验的所有任务中均使用了同一对修正参数。",
+        "COPC 在工具集成数学推理（以 avg@32 衡量）和搜索任务（以贪心解码准确率衡量）上均取得了已报道的最高性能，==分别超越已报道的最强异步基线 2.03 分与 2.77 分==。该方法显著提升了训练稳定性：在搜索设定下，COPC 在整个训练过程中保持稳定，而多数参与评估的异步基线都在后期出现了性能崩塌。这些收益在 64 步策略陈旧度下依然保持，相比异步 PPO 仅增加极少开销，且相对同步 PPO 实现了 1.7× 的加速。",
+        "我们的贡献有以下四个方面：",
+        "• 优势陈旧性与双通道分析。我们将优势陈旧性识别为策略侧修正之后依然存在的一种独立的离策略失配现象。针对一般双通道 actor 更新的精确偏差与方差分解揭示了策略侧误差与优势侧误差之间不可分离的耦合关系，从而启发了一个可检验的协调假设。",
+        "• 耦合离策略修正。我们提出了 COPC，这是一种将 token 级比率掩码与基于 TD 残差双边裁剪比率加权的新型优势侧修正相结合的 actor–critic 方法。经过修正的回报同时用于 critic 训练与 actor 优势估计，并通过独立的通道参数实现联合校准。",
+        "• 协同修正的实证验证。跨不同陈旧度水平的联合参数扫描支持了该协调假设，并揭示了显著的跨通道交互效应。扫描结果同时定位出了一片宽广的高性能参数区域，支持在我们的实验中无需针对特定任务重新调参即可跨任务沿用单一共享配置。",
+        "• 性能、稳定性与效率。在采用该共享配置的情况下，COPC 在工具集成数学推理与搜索任务上均取得了已报道的最高性能，同时大幅提升了训练稳定性；在搜索设定下，它全程保持稳定，而多数参与评估的异步基线均在后期出现性能崩塌。这些收益在 64 步策略陈旧度下依然保持，同时……（原文于第 2 页末尾截断，下文见下一片段）",
+        "……相比异步 PPO 仅带来极小的额外开销，并在两种评估设定下均实现了相比同步 PPO ==1.7 倍的加速==。"
+      ]
+    },
+    {
+      "heading": "2 相关工作 / Related Work",
+      "pageHint": 3,
+      "paragraphs": [
+        "**用于 LLM 后训练的异步强化学习（Asynchronous RL for LLM post-training）。** 异步 actor–learner 架构通过将数据收集与策略优化解耦来提升吞吐量，但其代价是行为策略（behavior policy）与学习策略（learner policy）之间的策略失配 [Espeholt et al., 2018]。近期的系统通过分布式 rollout 生成和异步策略更新将该范式扩展到了 LLM 后训练中，包括异步 RLHF、AReaL 以及 LlamaRL [Noukhovitch et al., 2025, Fu et al., 2025, Wu et al., 2025]。==我们的工作专注于如何在由此产生的策略陈旧性（policy staleness）下可靠地校正学习策略更新==。",
+        "**离策略 LLM 优化中的策略侧稳定化（Policy-side stabilization in off-policy LLM optimization）。** 近期的 LLM-RL 方法通过重要性比率控制及相关稳定机制来缓解行为策略与学习策略之间的失配。AReaL 将行为策略校正与近端策略约束分离开来，而 SAO 则应用双侧 token 级比率掩码（ratio masking）以抑制较大策略失配下的更新 [Fu et al., 2025, Hou et al., 2026]。其他方法则针对策略陈旧性下的方差问题：VCPO 将基于有效样本量的学习率自适应与最小方差基线（minimum-variance baseline）相结合，而 M2PO 则约束重要性权重的二阶矩以限制高方差更新 [Huang et al., 2026, Zheng et al., 2025]。这些方法主要稳定离策略的 actor 更新，而 ==COPC 还进一步校正了依赖于后续续写（continuation-dependent）的回报与优势估计==。",
+        "**离策略回报与优势校正（Off-policy return and advantage correction）。** 经典的离策略强化学习方法通过重要性加权或截断来校正多步回报估计。Retrace 使用截断的重要性比率构建离策略回报目标，而 V-trace 则将校正后的回报同时用于 critic 学习与 actor 优势估计 [Munos et al., 2016, Espeholt et al., 2018]。Reactor 研究了截断和价值估计误差如何影响离策略 actor–critic 更新，C-trace 则刻画了更新方差、不动点偏差（fixed-point bias）与压缩率（contraction rate）之间的权衡 [Gruslys et al., 2017, Rowland et al., 2020]。COPC 在校正设计与研究范围上均有所不同：它==引入了基于 TD 残差双侧裁剪比率加权的优势侧校正，采用独立于策略侧掩码的参数，并研究了两个校正通道之间的交互作用==。"
+      ]
+    },
+    {
+      "heading": "3.1 异步强化学习训练 / Asynchronous RL Training",
+      "pageHint": 3,
+      "paragraphs": [
+        "我们将大语言模型（LLM）建模为一个自回归策略 $\\pi_\\theta$，针对提示词 $x \\sim \\mathcal{D}$ 生成回复 $y = (y_1, \\dots, y_{|y|})$，其中 $s_t$ 表示 $y_t$ 之前的上下文。在异步强化学习中，当前学习策略 $\\pi_\\theta$ 使用由陈旧的行为策略 $\\mu$ 生成的回复进行更新。随后，PPO 风格的优化在一个裁剪代理目标（clipped surrogate objective）中将重要性比率与优势估计结合起来：\n\n$$J(\\theta) = \\mathbb{E}_{x \\sim \\mathcal{D},\\, y \\sim \\mu(\\cdot | x)} \\left[ \\frac{1}{|y|} \\sum_{t=1}^{|y|} \\min\\left( \\rho_t(\\theta)\\hat{A}_t,\\, \\mathrm{clip}(\\rho_t(\\theta),\\, 1 - \\epsilon,\\, 1 + \\epsilon)\\hat{A}_t \\right) \\right]. \\qquad (1)$$\n\n其中，token 级比率 $\\rho_t(\\theta) = \\frac{\\pi_\\theta(y_t | s_t)}{\\mu(y_t | s_t)}$ 度量了学习策略与行为策略在 token $t$ 处的策略失配程度，$\\hat{A}_t$ 表示 actor 使用的优势估计，$\\epsilon$ 控制裁剪范围。",
+        "**近端策略优化（Proximal Policy Optimization, PPO）。** PPO 使用一个学习到的 critic $V_\\phi(s_t)$ 来估计状态价值。令 $V_t = V_\\phi(s_t)$，广义优势估计（generalized advantage estimation, GAE）[Schulman et al., 2015] 基于时序差分（temporal-difference, TD）残差构建优势函数：\n\n$$\\hat{A}_t^{\\mathrm{GAE}} = \\sum_{j=t}^{|y|} (\\gamma\\lambda)^{j-t} \\delta_j, \\qquad \\delta_j = r_j + \\gamma V_{j+1} - V_j. \\qquad (2)$$\n\n其中，$r_j$ 表示位置 $j$ 处的奖励，$\\gamma$ 为折扣因子，$\\lambda$ 控制迹衰减（trace decay）以及相应的偏差–方差权衡。我们将终止状态价值设为 $V_{|y|+1} = 0$。"
+      ]
+    },
+    {
+      "heading": "3.2 为什么需要优势侧校正 / Why Advantage-Side Correction Is Needed",
+      "pageHint": 4,
+      "paragraphs": [
+        "为了分离出优势侧校正的作用，我们沿行为策略轨迹使用双侧裁剪的重要性比率对 TD 残差进行重加权。令 $\\bar{\\rho}_j = \\mathrm{clip}(\\rho_j(\\theta),\\, 1 - \\epsilon_\\ell,\\, 1 + \\epsilon_h)$ 表示裁剪后的比率。我们将==校正后的回报与诱导出的优势==定义为：\n\n$$\\hat{v}_t = V_t + \\sum_{j=t}^{|y|} (\\gamma\\lambda)^{j-t} \\bar{\\rho}_j \\delta_j, \\qquad \\hat{A}_t = \\delta_t + \\sum_{j=t+1}^{|y|} (\\gamma\\lambda)^{j-t} \\bar{\\rho}_j \\delta_j. \\qquad (3)$$",
+        "令 $\\bar{\\rho}_j = 1$ 可恢复式 (2) 中的标准 GAE，而对应的期望回报算子具有不动点 $V^\\mu$。相反，令 $\\bar{\\rho}_j = \\rho_j(\\theta)$ 则会应用精确的、未裁剪的重要性比率，并将不动点转移至 $V^{\\pi_\\theta}$，从而校正由陈旧行为策略的后续续写所引起的失配，但可能会增大估计器的方差。双侧裁剪限制了极端比率并控制了这一方差，其代价是使不动点偏离 $V^{\\pi_\\theta}$。以下命题刻画了由此产生的有效策略；其证明见附录 A。",
+        "**命题 1（唯一不动点）。** 在有限视野（finite-horizon）和支撑集（support）假设下，与式 (3) 相关联的期望校正回报算子具有唯一不动点 $V^{\\tilde{\\pi}}$，其中\n\n$$\\tilde{\\pi}(a | s) = \\frac{\\mu(a | s)\\bar{\\rho}(s, a)}{\\sum_b \\mu(b | s)\\bar{\\rho}(s, b)}. \\qquad (4)$$",
+        "命题 1 清晰地揭示了优势陈旧性（advantage staleness）的来源。若没有优势侧校正，则 $\\bar{\\rho}(s, a) = 1$，进而有 $\\tilde{\\pi} = \\mu$，因此回报目标与诱导出的优势依然绑定在陈旧的行为策略续写上，而非学习策略 $\\pi_\\theta$。由此可见，==仅靠策略侧校正无法消除优势陈旧性==。与这一预测一致，在保持其他设置不变的情况下，将校正后的回报与优势替换为标准 GAE 的 COPC w/o RC 在工具集成数学推理与搜索两项任务上均表现逊于 COPC（见表 1 与表 2）。"
+      ]
+    },
+    {
+      "heading": "3.3 双通道校正设定 / Two-Channel Correction Setup",
+      "pageHint": 4,
+      "paragraphs": [
+        "我们通过一个理想化的参考 actor 更新来形式化描述这两个校正通道。令 $A_t^{\\pi_\\theta}$ 表示当前策略续写下的优势函数，$\\psi_t(\\theta) = \\nabla_\\theta \\log \\pi_\\theta(y_t | s_t)$ 表示 token 级得分函数（score function）。利用原始重要性比率和当前策略优势函数，我们定义：\n\n$$g^\\star(\\theta) = \\mathbb{E}_{x \\sim \\mathcal{D},\\, y \\sim \\mu(\\cdot | x)} \\left[ \\frac{1}{|y|} \\sum_{t=1}^{|y|} \\rho_t(\\theta) \\psi_t(\\theta) A_t^{\\pi_\\theta} \\right]. \\qquad (5)$$",
+        "这一参考形式分离出了在实践中必须近似或控制的两个量：策略权重 $\\rho_t(\\theta)$ 以及依赖于续写的优势 $A_t^{\\pi_\\theta}$。我们分别用 $\\eta_P$ 和 $\\eta_A$ 对它们各自的校正进行参数化，以研究==两者在 actor 更新中的交互作用==。",
+        "**策略侧校正（Policy-side correction）。** 策略侧校正用一个受控权重 $w_t(\\eta_P)$ 替换原始重要性比率 $\\rho_t(\\theta)$。例如，SAO [Hou et al., 2026] 使用比率掩码：\n\n$$w_t(\\eta_P) = \\rho_t(\\theta)\\,\\mathbb{I}\\!\\left[ 1 - \\epsilon_\\ell^P \\le \\rho_t(\\theta) \\le 1 + \\epsilon_h^P \\right].$$\n\n其中，$\\eta_P = (\\epsilon_\\ell^P, \\epsilon_h^P)$ 定义了掩码区间：区间内 $w_t = \\rho_t(\\theta)$，区间外 $w_t = 0$。",
+        "**优势侧校正（Advantage-side correction）。** 优势侧校正用一个考虑了陈旧行为策略续写失配的估计量 $\\hat{A}_t(\\eta_A)$ 来替换理想的当前策略优势 $A_t^{\\pi_\\theta}$，其中 $\\eta_A$ 为该校正的参数。例如，在式 (3) 中，$\\eta_A = (\\epsilon_\\ell^A, \\epsilon_h^A)$ 指定了用于对 TD 残差加权的重要性比率裁剪区间。",
+        "将这两个校正通道结合起来，便得到==期望长度归一化的 actor 更新==：\n\n$$g(\\eta_P, \\eta_A) = \\mathbb{E}_{x \\sim \\mathcal{D},\\, y \\sim \\mu(\\cdot | x)} \\left[ \\frac{1}{|y|} \\sum_{t=1}^{|y|} w_t(\\eta_P)\\psi_t(\\theta)\\hat{A}_t(\\eta_A) \\right]. \\qquad (6)$$"
+      ]
+    },
+    {
+      "heading": "4 修正通道之间的耦合 / Coupling Between Correction Channels",
+      "pageHint": 5,
+      "paragraphs": [
+        "前述不动点分析刻画了由具体优势侧修正所诱导的有效价值目标。接下来，我们更一般地研究在 Actor 更新中，优势侧修正如何与策略侧比率控制相互作用。我们推导了相对于参考更新 $g^\\star(\\theta)$ 的==精确偏差与方差分解==，以刻画来自两个修正通道的误差如何相互作用。该分析在以下条件下对 $w_t(\\eta_P)$ 和 $\\hat{A}_t(\\eta_A)$ 进行抽象处理，而不假定特定的修正机制。所有量均在固定的训练迭代步上求值，并假设所有所需矩均有限。相关证明见附录 B（Appendix B）。"
+      ]
+    },
+    {
+      "heading": "4.1 偏差耦合 / Bias Coupling",
+      "pageHint": 5,
+      "paragraphs": [
+        "对于通道参数 $(\\eta_P, \\eta_A)$，定义策略权重误差与优势估计误差分别为\n$$\\Delta_t(\\eta_P) = w_t(\\eta_P) - \\rho_t(\\theta), \\qquad e_t(\\eta_A) = \\hat{A}_t(\\eta_A) - A_t^{\\pi_\\theta}.$$",
+        "**命题 2（偏差耦合）.** 相对于参考更新的更新偏差满足\n$$g(\\eta_P, \\eta_A) - g^\\star(\\theta) = \\mathbb{E}\\left[ \\frac{1}{|y|} \\sum_{t=1}^{|y|} \\psi_t(\\theta) \\left( \\underbrace{\\Delta_t(\\eta_P) A_t^{\\pi_\\theta}}_{\\text{policy-side}} + \\underbrace{\\rho_t(\\theta) e_t(\\eta_A)}_{\\text{advantage-side}} + \\underbrace{\\Delta_t(\\eta_P) e_t(\\eta_A)}_{\\text{interaction}} \\right) \\right]. \\quad (7)$$\n前两项分别刻画了策略权重误差与优势估计误差的直接贡献。交互项 $\\Delta_t(\\eta_P) e_t(\\eta_A)$ 揭示了二者的==乘性耦合==：其期望贡献既可能增强、也可能抵消直接项。因此，调整任一修正通道对整体更新偏差的影响，通常取决于另一通道中残留的误差。"
+      ]
+    },
+    {
+      "heading": "4.2 方差耦合 / Variance Coupling",
+      "pageHint": 5,
+      "paragraphs": [
+        "对于随机向量 $X$，令 $\\mathbb{V}[X] = \\mathbb{E}\\left[\\|X - \\mathbb{E}[X]\\|_2^2\\right]$ 表示其总方差。定义 token 级的梯度贡献为\n$$Z_t = \\frac{w_t(\\eta_P)\\psi_t(\\theta)\\hat{A}_t(\\eta_A)}{|y|},$$\n且在超出响应长度之后有 $Z_t = 0$。令 $C_t$ 表示条件信息，在该条件下，对于每一种策略侧设置 $\\eta_P$，$|y|$、$\\psi_t(\\theta)$ 与 $w_t(\\eta_P)$ 均为可测的。在不同的修正设置下使用相同的条件信息，我们定义条件矩：\n$$m_t(\\eta_A) = \\mathbb{E}[\\hat{A}_t(\\eta_A) \\mid C_t], \\qquad \\sigma_t^2(\\eta_A) = \\mathrm{Var}[\\hat{A}_t(\\eta_A) \\mid C_t].$$",
+        "**命题 3（方差耦合）.** 每个 token 贡献的方差可分解为\n$$\\mathbb{V}[Z_t] = \\mathbb{V}\\left[\\frac{w_t(\\eta_P)\\psi_t(\\theta)m_t(\\eta_A)}{|y|}\\right] + \\mathbb{E}\\left[\\frac{w_t^2(\\eta_P)\\|\\psi_t(\\theta)\\|_2^2 \\sigma_t^2(\\eta_A)}{|y|^2}\\right]. \\quad (8)$$\n第一项刻画了条件均值的变化；第二项则通过 $w_t^2(\\eta_P)\\sigma_t^2(\\eta_A)$ 揭示了耦合效应：==策略权重的平方会重缩放优势不确定性在梯度方差中的影响==。包含跨 token 协方差在内的完整响应方差分解见附录 B.3（Appendix B.3）。"
+      ]
+    },
+    {
+      "heading": "4.3 联合梯度估计误差 / Joint Gradient-Estimation Error",
+      "pageHint": 5,
+      "paragraphs": [
+        "考虑 $N$ 个提示词（prompt）分组，每组包含 $K$ 个相互依赖的响应。令 $Z_{i,k}$ 表示第 $i$ 个提示词的第 $k$ 个响应的梯度贡献，并定义组平均与有限样本更新分别为\n$$\\bar{Z}_{i,K} = \\frac{1}{K}\\sum_{k=1}^{K} Z_{i,k}, \\qquad \\hat{g}_{N,K} = \\frac{1}{N}\\sum_{i=1}^{N} \\bar{Z}_{i,K}.$$",
+        "我们假设各组平均值之间独立同分布，同时允许同一组内的各个响应之间存在依赖关系。令 $\\bar{Z}_K$ 表示一般性的组平均值，在定义 $g$ 的采样与优势估计方案下，满足 $\\mathbb{E}[\\bar{Z}_K] = g(\\eta_P, \\eta_A)$。",
+        "图 1：在陈旧度（staleness）水平 $s \\in \\{8, 12, 16\\}$ 下，联合策略侧与优势侧修正参数扫描在 AIME 2025 上的平均 avg@32 准确率（%）。\n- (a) $s = 8$（$\\eta_P \\in \\{0.25, 0.5, 0.75\\}$，$\\eta_A \\in \\{0.25, 0.5, 0.75\\}$）：$(\\eta_P=0.25)$ 为 48.54, 49.72, 52.60；$(\\eta_P=0.5)$ 为 51.81, 53.58, 50.52；$(\\eta_P=0.75)$ 为 51.29, 51.01, 49.13。\n- (b) $s = 12$：$(\\eta_P=0.25)$ 为 48.44, 50.98, 52.56；$(\\eta_P=0.5)$ 为 51.41, 53.39, 51.23；$(\\eta_P=0.75)$ 为 53.43, 51.74, 48.95。\n- (c) $s = 16$：$(\\eta_P=0.25)$ 为 48.47, 52.50, 53.40；$(\\eta_P=0.5)$ 为 49.90, 53.82, 51.32；$(\\eta_P=0.75)$ 为 52.88, 52.12, 49.79。",
+        "**推论 1（联合梯度误差）.** 对于固定的 $(\\eta_P, \\eta_A)$，该更新的均方误差如下：\n$$\\mathcal{E}(\\eta_P, \\eta_A) := \\mathbb{E}\\left[\\|\\hat{g}_{N,K} - g^\\star(\\theta)\\|_2^2\\right] = \\|g(\\eta_P, \\eta_A) - g^\\star(\\theta)\\|_2^2 + \\frac{1}{N}\\mathbb{V}[\\bar{Z}_K]. \\quad (9)$$",
+        "**注 1（对联合校准的启示）.** 上述分解通过 $\\Delta_t e_t$ 和 $w_t^2 \\sigma_t^2$ 揭示了更新偏差与方差中的跨通道交互作用。因此，公式 (9) 中的梯度估计误差==在固定训练迭代步上未必可关于 $\\eta_P$ 和 $\\eta_A$ 分离，这促使我们对两个修正通道进行联合校准而非独立校准==。",
+        "**协同假设（Coordination hypothesis）.** 这种不可分离的耦合激发了一个明确的方向性假设：==在一个通道中采用更强的修正，应当配合在另一个通道中采用更弱的修正，反之亦然==。我们在多种陈旧度水平下通过二维参数扫描检验了这一假设。在第 5 节的 COPC 参数化下，较小的 $\\eta_P$ 和 $\\eta_A$ 值对应于各自通道中更强的修正。如图 1 所示，参数扫描结果与所提出的协同假设相一致，并揭示了显著的跨通道交互作用：改变其中一个修正参数在另一个参数的某种设置下可能会提升性能，但在另一种设置下却可能导致性能下降。"
+      ]
+    },
+    {
+      "heading": "5 COPC：耦合离策略修正 / COPC: Coupled Off-Policy Correction",
+      "pageHint": 6,
+      "paragraphs": [
+        "我们提出 COPC，一种 Actor–Critic 方法，它==将公式 (3) 中提出的优势侧修正与 SAO [Hou et al., 2026] 的策略侧掩码规则相结合==。修正后的回报作为 Critic 的目标并用于构造 Actor 的优势，而掩码则控制这些学习信号如何参与策略更新。受第 4 节耦合分析的启发，COPC 将两个修正强度视为联合选定的超参数。",
+        "**联合参数化（Joint parameterization）.** 我们使用固定的基础边界裕度 $\\epsilon_\\ell, \\epsilon_h > 0$ 以及独立的区间控制参数 $\\eta_P > 0$ 和 $\\eta_A \\ge 0$ 来参数化策略侧和优势侧的修正区间：\n$$\\ell_X = 1 - \\eta_X \\epsilon_\\ell, \\qquad u_X = 1 + \\eta_X \\epsilon_h, \\qquad X \\in \\{P, A\\}.$$\n在此约定下，修正强度指比率约束的严格程度：==较小的 $\\eta_X$ 会收窄区间并代表更强的修正==。上下界 $(\\ell_P, u_P)$ 控制策略侧掩码，而 $(\\ell_A, u_A)$ 控制优势侧比率裁剪。因此，较小的 $\\eta_P$ 会产生更严格的掩码，而较小的 $\\eta_A$ 则会将 TD 残差的重要性权重更紧地裁剪在 $1$ 附近。我们联合选择 $(\\eta_P, \\eta_A)$，以顾及它们对 Actor 更新的耦合效应。",
+        "**Actor–Critic 更新（Actor–critic update）.** 对于一个 rollout 批次 $\\mathcal{B}$，在进行优势归一化之前，Actor 的目标函数为\n$$\\mathcal{L}_{\\text{actor}}(\\theta) = -\\frac{1}{|\\mathcal{B}|}\\sum_{(x,y)\\in\\mathcal{B}} \\frac{1}{|y|}\\sum_{t=1}^{|y|} \\rho_t(\\theta)\\,\\mathbb{I}\\{\\ell_P < \\rho_t(\\theta) < u_P\\}\\,\\mathrm{sg}\\!\\left[\\hat{A}_t(\\eta_A)\\right]. \\quad (10)$$",
+        "表 1：基于 avg@32 衡量的工具集成数学推理性能。每个基座模型组内最优结果加粗，次优结果加下划线。$\\Delta$ 行报告了 COPC 相对于 PPO 的性能提升。\n\n| 方法 (Method) | AIME24 | AIME25 | AIME26 | BRUMO25 | BeyondAIME | Avg. |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| **Qwen3-4B-Instruct** | | | | | | |\n| PPO | 54.65 | 43.75 | 47.40 | 44.83 | 27.53 | 43.63 |\n| V-trace | 55.07 | 46.28 | 50.17 | 46.42 | 28.80 | 45.35 |\n| DAPO | 56.42 | 48.99 | 51.11 | 46.08 | 29.17 | 46.35 |\n| SAO | 58.06 | 50.31 | 53.13 | <u>47.29</u> | 30.48 | 47.85 |\n| AReaL | <u>58.40</u> | <u>51.25</u> | <u>53.47</u> | 47.01 | <u>31.19</u> | <u>48.26</u> |\n| COPC w/o RC | 58.33 | 50.83 | 53.33 | 47.22 | 30.82 | 48.11 |\n| **COPC (ours)** | **60.73** | **53.58** | **55.63** | **49.27** | **32.22** | ==**50.29**== |\n| $\\Delta$ | +6.08 | +9.83 | +8.23 | +4.44 | +4.69 | ==+6.65== |",
+        "表 2：基于贪心解码（greedy-decoding）准确率衡量的搜索任务性能。每个基座模型组内最优结果加粗，次优结果加下划线。$\\Delta$ 报告了 COPC 相对于 PPO 的性能提升。\n\n| 方法 (Method) | NQ | TriviaQA | PopQA | HotpotQA | 2Wiki | MuSiQue | Bamboogle | Avg. |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| **Llama-3.2-3B-Instruct** | | | | | | | | |\n| PPO | 41.00 | 52.20 | 37.20 | 37.60 | 27.00 | 26.00 | 40.80 | 37.40 |\n| V-trace | 40.40 | 55.40 | 36.80 | 38.20 | 25.20 | 26.20 | 42.40 | 37.80 |\n| DAPO | <u>44.00</u> | 54.60 | 36.80 | 39.40 | 39.80 | 28.80 | 45.60 | 41.29 |\n| SAO | 39.80 | 48.20 | 39.20 | 37.40 | 40.20 | 27.20 | <u>46.40</u> | 39.77 |\n| AReaL | 40.80 | 52.80 | 39.20 | <u>43.20</u> | **41.00** | <u>30.80</u> | 44.80 | <u>41.80</u> |\n| COPC w/o RC | 43.00 | <u>56.20</u> | **39.80** | 42.00 | 29.40 | 28.80 | <u>46.40</u> | 40.80 |\n| **COPC (ours)** | **45.80** | **57.20** | 38.80 | **47.60** | <u>40.40</u> | **32.60** | **49.60** | ==**44.57**== |\n| $\\Delta$ | +4.80 | +5.00 | +1.60 | +10.00 | +13.40 | +6.60 | +8.80 | ==+7.17== |",
+        "此处，$\\mathrm{sg}[\\cdot]$ 表示停止梯度（stop-gradient）。指示函数被视为一个固定的、不可微的掩码：被掩码的 token 贡献零 Actor 梯度，而保留下来的 token 则通过重要性比率项 $\\rho_t(\\theta)$ 保留梯度路径，同时不对掩码决策本身求导。",
+        "Critic 通过裁剪价值回归（clipped value regression）从修正后的回报中学习。令 $V_\\phi(s_t)$ 表示当前价值预测，$V_t$ 表示冻结的更新前预测。对于阈值 $\\epsilon_V > 0$，定义\n$$V_t^{\\text{clip}}(\\phi) = V_t + \\mathrm{clip}(V_\\phi(s_t) - V_t, -\\epsilon_V, \\epsilon_V).$$\nCritic 通过以下裁剪回归目标进行优化：\n$$\\mathcal{L}_{\\text{critic}}(\\phi) = \\frac{1}{|\\mathcal{B}|}\\sum_{(x,y)\\in\\mathcal{B}} \\frac{1}{|y|}\\sum_{t=1}^{|y|} \\max\\left((V_\\phi(s_t) - \\mathrm{sg}[\\hat{v}_t])^2,\\ \\left(V_t^{\\text{clip}}(\\phi) - \\mathrm{sg}[\\hat{v}_t]\\right)^2\\right). \\quad (11)$$",
+        "回报目标和 Actor 优势均根据冻结的更新前量计算，并在优化过程中保持固定。==策略侧掩码仅作用于 Actor 梯度：被掩码的 token 仍参与回报估计与 Critic 训练，且它们的 TD 残差可以影响更早时刻的优势==。"
+      ]
+    },
+    {
+      "heading": "6 实验 / Experiments",
+      "pageHint": 7,
+      "paragraphs": [
+        "我们从==四个维度==对 COPC 进行评估。联合参数扫描在不同陈旧度水平下检验协同假设；带工具集成的数学推理与搜索实验将 COPC 与同步及异步基线方法进行对比，并分离出优势侧修正的独立贡献。我们进一步通过单步时间（step time）、吞吐量以及相对于同步 PPO 的单步时间加速比，评估了该方法对策略陈旧度的鲁棒性与训练效率。详细的训练和推理配置（包括各方法特定设置）见附录 C（Appendix C）。",
+        "图 2：训练稳定性与鲁棒性。左图：各异步方法在搜索任务上的训练动态。右图：COPC 在不同策略陈旧度（policy-staleness）水平下于 AIME 2025 上的训练动态。"
+      ]
+    },
+    {
+      "heading": "6.1 实验设置 / Experimental setup",
+      "pageHint": 8,
+      "paragraphs": [
+        "所有实验均在 Slime [Zhu et al., 2025] 框架中实现，该框架通过将 rollout 生成与策略优化重叠执行来支持异步强化学习。在每项任务设置下，所有方法均共享相同的 rollout 与评测实现，同时保留各自特定的目标函数以及回报或优势估计器。",
+        "我们采用了一个强化版 PPO 训练配方，融合了来自 VAPO [Yue et al., 2025] 的多项实践，包括 Clip-Higher、critic 预训练、分组采样（group sampling）、优势归一化（advantage normalization）以及裁剪值回归（clipped value regression）。我们在所有实验中均使用 $\\gamma = \\lambda = 1$。这些设置提供了一个稳固的训练基础骨架，同时使实验对比聚焦于策略侧与优势侧的校正机制。",
+        "**基线方法（Baselines）。** 我们将 COPC 与代表性的异步强化学习基线方法及一项受控消融实验进行对比。PPO [Schulman et al., 2017] 采用带 GAE 优势的裁剪代理目标函数，并遵循上述融合了 VAPO [Yue et al., 2025] 精选实践的强化版 PPO 配方，作为未引入显式离策略校正的强基准参考。DAPO [Yu et al., 2025] 提供了一种无 critic 的替代方案，结合了组内相对优势（group-relative advantages）与非对称比率裁剪（asymmetric ratio clipping）。AReaL [Fu et al., 2025] 将行为策略校正与近端策略约束分离，而 SAO [Hou et al., 2026] 则应用 token 级比率掩码（token-level ratio masking），以抑制策略失配较大时的更新。V-trace [Espeholt et al., 2018] 使用截断的重要性比率来构建经校正的回报估计和 actor 优势函数。此外，我们还报告了 `COPC w/o RC` 的结果，它在保持其他所有设置不变的情况下，将 COPC 的经校正回报与优势替换为标准 GAE，从而==剥离出除策略侧掩码之外优势侧校正的独立贡献==。",
+        "**工具集成数学推理（Tool-integrated mathematical reasoning）。** 我们采用 Qwen3-4B-Instruct [Yang et al., 2025] 作为策略基座模型。遵循已发布的 ReTool 训练配方 [Feng et al., 2026]，我们首先在 ReTool SFT 数据集上通过监督微调对策略进行初始化，随后在 DAPO-Math-17K [Yu et al., 2025] 上开展强化学习训练。我们在 AIME 2024/2025/2026 [MAA, 2025]、BeyondAIME [ByteDance-Seed, 2025] 以及 BrUMO [Balunovic et al., 2025] 上进行评测。",
+        "**搜索（Search）。** 我们采用 Llama-3.2-3B-Instruct [Grattafiori et al., 2024] 作为策略基座模型。在进行强化学习之前，我们遵循 Li et al. [2025] 的 SFT 设置，在 2,000 条样本上对策略进行微调。参照 Search-R1 的设置 [Jin et al., 2025]，强化学习训练使用 Natural Questions (NQ) [Kwiatkowski et al., 2019] 和 HotpotQA [Yang et al., 2018]。检索部分采用基于 E5-base-v2 嵌入 [Wang et al., 2024] 建立索引的 2018 Wikipedia 语料库 [Karpukhin et al., 2020]，每次查询返回排名前三的文档。我们在七个基准上进行评测：单跳数据集 NQ、TriviaQA [Joshi et al., 2017] 和 PopQA [Mallen et al., 2023]，以及多跳数据集 HotpotQA、2WikiMultiHopQA [Ho et al., 2020]、MuSiQue [Trivedi et al., 2022] 和 Bamboogle [Press et al., 2023]。"
+      ]
+    },
+    {
+      "heading": "6.2 联合参数扫描 / Joint Parameter Sweeps",
+      "pageHint": 9,
+      "paragraphs": [
+        "表 3：工具集成数学推理与搜索任务上的训练效率。\n\n| 方法 | 单步时间 (s) | 吞吐量 (tokens/s/GPU) | 单步时间加速比 |\n| :--- | :---: | :---: | :---: |\n| **工具集成数学推理** | | | |\n| Synchronous PPO | 410.59 | 614.96 | $1.00\\times$ |\n| Asynchronous PPO | 236.80 | 856.93 | $1.73\\times$ |\n| COPC (ours) | 238.95 | 836.85 | $1.72\\times$ |\n| **搜索** | | | |\n| Synchronous PPO | 213.18 | 65.35 | $1.00\\times$ |\n| Asynchronous PPO | 124.90 | 96.44 | $1.71\\times$ |\n| COPC (ours) | 126.18 | 94.92 | $1.69\\times$ |",
+        "图 1 揭示了在所有策略陈旧度水平下，策略侧校正与优势侧校正之间存在相互作用。当 $\\eta_P = 0.25$ 时，将 $\\eta_A$ 从 $0.25$ 提高到 $0.75$ 会提升性能；然而当 $\\eta_P = 0.75$ 时，同样的改动反而会降低性能。这种反转现象在所有陈旧度水平下均持续出现，表明==调节其中一个校正通道的效果取决于另一个通道的设置==。",
+        "参数扫描还揭示了一种互补性结构：在一个通道中采取更强的校正，往往更适合在另一个通道中采用更弱的校正。值得注意的是，高性能并非局限于某个狭窄精调的参数对；在所有测试的陈旧度水平下，相当宽广范围内的校正强度均保持了有竞争力的表现，体现出显著的超参数鲁棒性。综合来看，这些结果支持了第 4 节中的协同假设，并进一步说明了对两个通道进行联合校准的必要性，同时也使得后续实验==无需针对特定陈旧度重新调参即可采用统一的参数配置==。"
+      ]
+    },
+    {
+      "heading": "6.3 主要结果与消融实验 / Main Results and Ablations",
+      "pageHint": 9,
+      "paragraphs": [
+        "表 1 和表 2 报告了在工具集成数学推理与搜索任务上的实验结果。COPC 在各项设置下均取得了最高的平均性能。在数学推理任务上，它在全部五个基准测试中均取得最佳成绩，平均分达到 ==50.29==；在搜索任务上，COPC 取得了 ==44.57 的最高平均准确率，领先最强的异步基线方法 2.77 个百分点==。这一优势与 COPC 的双通道设计高度契合：COPC 并非仅校正策略失配，而是同时控制策略侧的更新以及依赖于后续轨迹（continuation-dependent）的回报与优势估计。",
+        "消融变体 `COPC w/o RC` 在保留其余设置的前提下，将经校正的回报与优势替换为标准 GAE。引入回报校正后，数学推理的平均性能从 48.11 提升至 50.29，搜索任务从 40.80 提升至 44.57，在全部五个数学推理基准以及七个搜索基准中的六个上均优于该消融变体。这些增益表明，==仅靠策略侧掩码无法解释 COPC 的性能提升，优势侧校正提供了互补收益==，这与第 3 节中关于优势陈旧性（advantage staleness）的动机相一致。"
+      ]
+    },
+    {
+      "heading": "6.4 训练稳定性、鲁棒性与效率 / Training Stability, Robustness, and Efficiency",
+      "pageHint": 9,
+      "paragraphs": [
+        "图 2 评估了训练稳定性以及对策略陈旧度增加的鲁棒性。在搜索任务上，COPC 在整个训练过程中保持稳定，而大多数参评的异步基线方法均在训练后期出现了性能崩溃。`COPC w/o RC` 在训练后期也出现了急剧退化，说明==优势侧校正不仅有助于提升最终性能，也对维持训练稳定性起着关键作用==。在 AIME 2025 上，当陈旧度从 $s = 8$ 增至 $s = 64$ 时，COPC 依然保持稳定，且在所有设置下最终的 avg@32 性能相当，展现出对高度陈旧 rollout 的良好鲁棒性。",
+        "在两项任务设置下，COPC 的效率均与异步 PPO 十分接近：==仅带来约 1% 的单步时间增加和至多 2.5% 的吞吐量下降，同时仍保持了相对同步 PPO 约 $1.7\\times$ 的单步时间加速==。综合而言，这些结果表明 COPC 在不牺牲异步训练效率优势的前提下，显著提升了训练鲁棒性。"
+      ]
+    },
+    {
+      "heading": "7 结论 / Conclusion",
+      "pageHint": 10,
+      "paragraphs": [
+        "我们证明了在异步大语言模型强化学习中校正陈旧轨迹，需要的不仅仅是控制 actor 更新中的策略失配。我们指出了源于嵌入在回报与优势估计中的行为策略后续轨迹（behavior-policy continuations）的“优势陈旧性（advantage staleness）”问题，并通过互补的策略侧与优势侧通道对陈旧轨迹校正进行了形式化建模。我们的偏差与方差分解揭示了两个通道之间不可分离的相互作用，从而引出了对二者进行联合校准的必要性。基于这一洞察，我们提出了 COPC，它将 token 级的策略侧掩码与基于 TD 残差双侧裁剪比率加权的优势侧校正相结合。在工具集成数学推理与搜索任务上，COPC 均提升了模型性能与训练稳定性，在不同的校正强度以及显著的策略陈旧度下均保持稳健，并且仅引入极小的额外开销，同时保持了相对同步 PPO $1.7\\times$ 的单步时间加速。更广泛而言，我们的研究表明，==异步大语言模型强化学习中的离策略校正应当被视为一个耦合估计问题，而不仅仅是策略比率控制问题==。"
+      ]
+    }
+  ]
+}

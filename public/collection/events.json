@@ -1,0 +1,30 @@
+[
+  {
+    "id": "event-2026-09-12",
+    "title": "Long horizon agent: Env, harness & algorithm",
+    "type": "演讲",
+    "date": "2026-09-12",
+    "participants": "顾奇主讲，外滩大会",
+    "summaryZh": "将长程任务分成循环迭代与多层依赖两类，解释环境、信息管理和训练怎样配合。这里可以直接读到他本人对 Harness 的拆解。",
+    "links": [
+      {
+        "label": "现场报道",
+        "url": "https://m.leiphone.com/category/industrynews/e7IcZ05CQ6HtNZZ2.html"
+      }
+    ]
+  },
+  {
+    "id": "event-2026-10-31",
+    "title": "易论 AI 对谈个人智能体",
+    "type": "访谈",
+    "date": "2026-10-31",
+    "participants": "宋勰睿、杨攀，访谈约 2 小时 39 分钟",
+    "summaryZh": "以 ArkEvo 创始人身份谈主动服务、长程任务的验收条件、多模态适应，以及研究团队该保留哪些人的判断。",
+    "links": [
+      {
+        "label": "完整节目",
+        "url": "https://www.youtube.com/watch?v=j2VzCwJ7of8"
+      }
+    ]
+  }
+]

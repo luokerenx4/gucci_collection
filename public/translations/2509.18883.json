@@ -1,0 +1,291 @@
+{
+  "id": "2509.18883",
+  "titleZh": "LongCat-Flash-Thinking 技术报告",
+  "takeaways": [
+    "提出==分域并行强化学习+模型融合==方案，避免混训负迁移并逼近帕累托最优性能。",
+    "自研 ==DORA 异步 RL 框架==支持万卡扩展，实现超 3 倍训练加速且消除长尾阻塞。",
+    "工具辅助推理在 AIME-25 保持准确率同时将平均 token 消耗==降低 64.5%==（19,653→6,965）。"
+  ],
+  "bodyPages": 19,
+  "fullText": true,
+  "sections": [
+    {
+      "heading": "Introducing LongCat-Flash-Thinking：技术报告 / Introducing LongCat-Flash-Thinking: A Technical Report",
+      "pageHint": 1,
+      "paragraphs": [
+        "Meituan LongCat Team（longcat-team@meituan.com）"
+      ]
+    },
+    {
+      "heading": "摘要 / Abstract",
+      "pageHint": 1,
+      "paragraphs": [
+        "我们推出了 LongCat-Flash-Thinking，这是一款高效的 5600 亿参数开源混合专家（Mixture-of-Experts, MoE）推理模型。其卓越能力源于一套精心设计的训练流程：从长思维链（Chain-of-Thought, CoT）数据冷启动开始，最终在大规模强化学习（Reinforcement Learning, RL）阶段达到成熟。我们首先采用精心设计的冷启动训练策略，显著提升了模型的推理潜力，并使其具备形式化推理与智能体推理（agentic reasoning）两方面的专业技能。随后，==本文的一项核心创新是领域并行（domain-parallel）训练方案，它将不同领域（如 STEM、Code、Agentic）的优化过程解耦，并在之后将所得的专家模型融合为单一的、接近帕累托最优（Pareto-optimal）的模型==。整个流程由我们自主研发的异步推演动态编排系统 Dynamic ORchestration for Asynchronous rollout（DORA）提供支持；该大规模 RL 框架在数万张加速卡上实现了超过同步方法三倍的训练加速。得益于此，LongCat-Flash-Thinking 在一系列复杂推理任务上取得了开源模型中的最先进（state-of-the-art）性能。该模型在智能体推理中展现出极高的效率，在 AIME-25 上==将平均 token 消耗降低了 64.5%（从 19,653 降至 6,965）==，同时未降低任务准确率。我们开源发布 LongCat-Flash-Thinking，以推动推理系统与智能体 AI（agentic AI）研究的进一步发展。",
+        "LongCat Chat：https://longcat.ai\\nHuggingface：https://huggingface.co/meituan-longcat/LongCat-Flash-Thinking\\nGithub：https://github.com/meituan-longcat/LongCat-Flash-Thinking",
+        "图 1：在推理基准测试上的平均性能对比。左侧四个模型为开源权重 LLM，其余为闭源权重 LLM。"
+      ]
+    },
+    {
+      "heading": "1 引言 / Introduction",
+      "pageHint": 2,
+      "paragraphs": [
+        "近年来，大语言模型（LLMs）的前沿方向已明确转向增强推理能力，不断拓展通用人工智能（AGI）的边界。诸如 OpenAI 的 o1 [OpenAI, 2024]、OpenAI 的 o3 [OpenAI, 2025a]、Gemini 2.5 [Comanici et al., 2025]、DeepSeek-R1 [Guo et al., 2025]、Qwen3 [Yang et al., 2025] 以及 GLM-4.5 [Zeng et al., 2025a] 等前沿模型充分体现了这一趋势，它们在复杂逻辑、数学、代码生成和智能体任务中展现出深厚的能力。这一进步很大程度上归功于一种新范式：==利用大规模强化学习（RL）[Sutton et al., 1998] 不仅对模型进行精调，还使其能够在推理阶段开展更深入、更广泛的思考==。通过动态分配更多的计算浮点运算量（FLOPs）来扩展思维链（CoT）[Wei et al., 2022]，OpenAI 的 o1 和 Gemini 2.5 Pro 等专门化模型已经在诸多极具挑战性的任务上取得了突破性表现，包括奥林匹克竞赛级数学、竞技编程以及复杂的智能体场景。",
+        "在这项工作中，我们推出了 LongCat-Flash-Thinking，这是一款高效的开源混合专家（MoE）推理模型，为开源推理模型树立了新的性能标杆。基于我们的基础模型 LongCat-Flash-Base [Meituan, 2025] 构建，LongCat-Flash-Thinking（总参数量 560B，平均激活参数量 27B）在复杂逻辑、STEM、编程以及智能体任务上表现卓越。LongCat-Flash-Thinking 的研发遵循一套精心设计的两阶段流程：长思维链冷启动训练（Long CoT Cold-Start Training）与大规模强化学习（Large-Scale RL）。在第一阶段，我们致力于构建模型的基础推理能力。该阶段首先在中期训练（mid-training）过程中采用课程学习（curriculum learning）策略以夯实内在能力，随后在推理密集型和智能体数据上进行有针对性的监督微调（SFT），为后续高阶学习做好准备。第二阶段则通过一套高效的 RL 框架将这种潜力进一步放大，该框架构建于我们面向工业级异步训练的 Dynamic ORchestration for Asynchronous rollout（DORA）系统之上。为应对异步 RL 训练中的稳定性挑战，我们对 Group Relative Policy Optimization（GRPO）[Shao et al., 2024] 算法进行了适配与扩展，以实现稳健的探索-利用（exploration-exploitation）平衡。这一阶段的一项关键创新是==领域并行训练方案，它在不同领域上同时对模型进行优化，随后将所得的各个领域专家模型合并为一个融合模型== [Yu et al., 2024a]。最后的通用 RL 阶段会对融合模型作进一步精炼，提升其面向真实应用场景的鲁棒性、安全性与人类偏好对齐能力。训练流程概览如图 2 所示。",
+        "图 2：LongCat-Flash-Thinking 的训练流程。我们首先执行中期训练（mid-training）和 SFT 以培养基座模型的基础推理能力；随后在大规模 RL 阶段引入领域并行训练方案，以获得多个特定领域的专家模型；最后进行通用 RL 阶段及随后的专家模型融合，以提升通用能力。",
+        "本文工作提出了三项核心贡献：",
+        "• 领域并行 RL 训练与融合方法（Domain-Parallel RL Training and Fusion Methodology）：为克服传统混合领域 RL 训练的不稳定性，我们设计了一种领域并行方案，将 STEM、编程与智能体任务的优化过程解耦。该方法不仅稳定了训练，还使我们能够将所得的领域专家模型融合为==一个在所有专业领域均表现优异、接近帕累托最优的最终模型==。",
+        "• 开创性的工业级 RL 基础设施（Pioneering Industrial-Scale RL Infrastructure）：我们的 DORA 系统为 RL 训练提供了坚实的主干支撑。其异步架构相比同步框架实现了超过三倍的加速，能够在数万张加速卡上实现稳定训练。这一工业级系统支撑了大规模的 RL 投入（下接第 3 页）",
+        "图 3：冷启动训练的数据构建流程。",
+        "（接上页）接近预训练计算量的 20%，使我们的先进方法得以在大规模场景下切实可行。我们亦重点介绍了其创新特性，包括==弹性共置（elastic colocation）与高效的 KV-cache 复用==，相关细节详见第 3.1 节。",
+        "• 广泛且高效的进阶推理（Broad and Efficient Advanced Reasoning）：我们将模型的能力显著拓展至极具挑战性的领域，并取得了卓越的性能与效率。为提升智能体能力，我们提出了一种双路径推理方法，用于筛选最能受益于工具集成的高价值训练查询；同时配套构建了一条自动化流水线，以生成高质量的工具增强型推理轨迹用于训练。在智能体工具使用方面，LongCat-Flash-Thinking ==在保持准确率的同时，于 AIME-25 基准上将 token 消耗降低了 64.5%==。在形式化推理方面，我们开发了一套与 Lean4 服务器集成的专家迭代（expert-iteration）流水线，用于合成并生成经过验证的证明过程，从而系统性地赋予模型大多数 LLM 所欠缺的能力。",
+        "这些贡献共同造就了这样一个模型：它不仅在多样化的基准测试集上取得了最先进的性能（图 1），而且在形式化证明与智能体推理这两个关键领域相较开源同侪建立起了显著优势。"
+      ]
+    },
+    {
+      "heading": "2 长思维链冷启动训练 / Long CoT Cold-Start Training",
+      "pageHint": 3,
+      "paragraphs": [
+        "我们基于 LongCat-Flash-Base 模型 [Meituan, 2025] 开展了长 CoT 冷启动训练与大规模 RL，以赋予其进阶推理能力。得益于零计算专家 [Jin et al., 2024] 与捷径连接 MoE 结构 [Cai et al., 2024]，LongCat-Flash-Thinking 相比同等性能的模型取得了显著的效率优势。在本节中，我们聚焦于通过==多阶段课程学习方法==来增强基座模型的长 CoT 推理能力 [Wei et al., 2022]。我们首先引入中期训练（mid-training）阶段，使基座模型从多样化的推理数据中学习，从而提升其基础推理能力与 RL 潜力；随后再结合一个紧凑的 SFT 阶段。除高质量通用推理数据外，我们还专门让模型接触形式化推理与智能体推理能力，这两者均旨在有效增强推理表现。冷启动数据构建流程的概览如图 3 所示。"
+      ]
+    },
+    {
+      "heading": "2.1 中期训练：推理能力增强 / Mid-training: Reasoning Capability Enhancement",
+      "pageHint": 3,
+      "paragraphs": [
+        "尽管我们的基础预训练产出了一款具备稳健通用能力的模型 [Meituan, 2025]，但我们发现了它在处理复杂推理任务上的一个关键局限。虽然对基座模型进行微调并继之以 RL 训练大幅提升了推理性能，但我们观察到，这类模型往往会产生同质化的推理模式，从而阻碍了它们对难题进行深入反思并得出正确解答。",
+        "这一缺陷具有双重成因，根源在于通用预训练语料的构成。首先，尽管这些语料规模庞大，但其权重严重偏向通用文本，导致来自 STEM 与编程等推理密集型领域的数据占比不足；其次，也是更为关键的一点，==构成系统化推理核心结构的显式长 CoT 模式，即便在这些专业领域数据中也天然稀缺==。这种双重的数据缺口抑制了模型的内在推理潜能，为后续的微调阶段造成了显著瓶颈。",
+        "为克服这一问题，并受大推理模型（LRMs）推理边界相关分析 [Yue et al., 2025] 的启发，我们的方法将标准的中期训练阶段 [Meituan, 2025] 改造为一个经过精心平衡的课程体系。其目标是在不损害基座模型通用知识的前提下，培育模型潜在的推理能力（即对其进行实质性的“冷启动”），从而为后续的长 CoT SFT 奠定更坚实的起点。",
+        "训练配方（Training Recipe） 我们的课程体系构建于一套精心筛选的推理密集型问题数据集之上，覆盖 STEM 与编程领域。STEM 数据集涵盖来自学术档案库、教材及专有数据的各类数学、物理与化学问题，并着重聚焦竞赛级难题。我们在筛选过程中优先挑选需要多步逻辑推理的问题，而非仅凭简单事实检索即可解答的问题。对于算法编程任务，我们从多个开源代码竞赛数据集中汇聚了大量题目。随后，这些精选数据被有策略地注入训练语料中。我们采用了一套严格的质量控制流水线，结合启发式规则与 LLM-as-Judge 方法进行过滤、去重和去污染。尤为关键的是，我们仔细调节了数据混合比例，在推理密集型数据与原始中期训练数据之间取得平衡，以确保模型在发展基础推理技能的同时不损伤其通用能力。详细的数据筛选与配比方案见附录 A.1。",
+        "评估（Evaluation） 在对 LongCat-Flash-Base [Meituan, 2025] 开展正式训练之前，我们首先进行了一项预备实验，以验证推理增强型中期训练的有效性。该项先导研究在一个架构完全相同的自研小规模 MoE 模型上完成。我们采用带有 pass@k [Yue et al., 2025, Brown et al., 2024] 指标的重复采样策略来评估模型的推理能力。为保证该指标的无偏估计，我们遵循 Chen et al. [2021] 提出的方法。形式化地，给定查询集 $\\mathcal{D}$ 中的一条查询 $x$，令模型为 $\\pi_\\theta$（其中 $\\theta$ 表示模型参数），我们生成 $N$（$N > 0$）个响应 $\\{y_i\\}_{i=1}^N$，其中 $y_i = \\pi_\\theta(x)$ 表示单个响应。由此，pass@k 定义为：$$\\text{pass}@k := \\mathbb{E}_{x_i \\sim \\mathcal{D}} \\left[ 1 - \\frac{\\binom{N - C_i}{k}}{\\binom{N}{k}} \\right], \\quad (1)$$ 其中 $C_i$（$C_i \\le N$）表示正确答案的数量。",
+        "图 4 展示了我们在 AIME-24、BeyondAIME 和 LiveCodeBench (LCB) (24.08-25.05) 三个基准上的评估结果。结果呈现出清晰的趋势：在中期训练中提高推理密集型数据的比例，能够在从 pass@1 到 pass@128 的所有指标上持续提升模型的推理性能。这一效应在各类采样复杂度下均十分显著，==在 AIME-24、BeyondAIME 和 LCB 上的 pass@1 分数分别提升了 27.7%、9.3% 和 6.5%==。值得注意的是，在 pass@64 和 pass@128 等更高的 $k$ 值下，性能提升更为可观，表明==该方法有效拓宽了模型的推理边界==。基于这些发现，我们将该策略整合进了 LongCat-Flash-Thinking 的中期训练流程中。"
+      ]
+    },
+    {
+      "heading": "2.2 面向推理的监督微调 / Reasoning-oriented SFT",
+      "pageHint": 4,
+      "paragraphs": [
+        "在中期训练课程之后，我们引入了面向推理的 SFT 阶段，以使模型对齐高质量的指令遵循模式并增强其专门的推理能力，从而为后续的大规模 RL 奠定坚实基础。除通用推理外，我们还着重提升 LongCat-Flash-Thinking 在形式化推理与智能体推理方面的表现，这两者分别能够培养模型运用形式化语言和真实世界工具进行推理的能力。"
+      ]
+    },
+    {
+      "heading": "2.2.1 通用推理 / General Reasoning",
+      "pageHint": 4,
+      "paragraphs": [
+        "为增强通用推理能力，我们从 STEM、代码、逻辑以及通用 QA 等多个领域构建了一个多样化且高质量的训练数据集。其构建过程包含针对提示词筛选与响应生成的严格流水线，具体如下所示；各领域数据处理的更多细节详见附录 A.2。",
+        "首先，在提示词筛选方面，我们实施了多阶段过滤流程。1) 初始筛查：我们采用 LLM-as-Judge [Zhou et al., 2025] 方法来剔除低质量或不可回答的查询，例如表述不完整的题目。",
+        "图 4：推理能力（`pass@k`）对比。“Baseline”代表我们的自研小规模基座模型，“Enhanced”代表在中期训练阶段经过推理能力增强后的改进小规模基座模型。",
+        "对于代码类数据，我们筛选具有清晰描述、==包含至少五个单元测试的健壮测试集以及可执行评测脚本==的题目。2）真值校验（Ground-Truth Validation）：为验证正确性，我们采用了基于模型的投票机制，通过自动生成多样化的回答来识别并过滤掉真值不一致或可能存在错误的提示词（prompt）。3）难度过滤（Difficulty Filtering）：除通用问答（general QA）外，我们通过专家模型的通过率来评估题目难度。通过率高于特定阈值的提示词因过于简单而被丢弃，随后根据难度分布从过滤后的候选池中采样得到最终的提示词集合。",
+        "其次，在回答生成阶段，我们采用了拒绝采样（rejection sampling）方法。系统会为每条提示词合成多个候选回答，其中以 LongCat-Flash-Chat [Meituan, 2025] 作为主要生成器。随后，这些候选回答会通过==基于规则与基于模型相结合的评判机制==进行评估，从而遴选出最高质量的回答作为最终训练数据。"
+      ]
+    },
+    {
+      "heading": "2.2.2 形式化推理 / Formal Reasoning",
+      "pageHint": 5,
+      "paragraphs": [
+        "Qwen2.5-Math [Yang et al., 2024]、Kimina-Prover [Wang et al., 2025a]、DeepSeek-Prover [Xin et al., 2025, Ren et al., 2025] 以及 Seed-Prover [Chen et al., 2025] 等模型近期取得的成功，凸显了大推理模型（LRMs）在加速自动定理证明（Automatic Theorem Proving, ATP）等形式化推理任务研究方面的巨大潜力。为帮助释放这一潜力并赋能研究人员，我们对模型的形式化推理能力进行了大幅增强。我们的工作旨在为学术界提供一个稳健且多功能的基座，使其能够在此基础上构建并探索新的科学前沿。为此，我们聚焦于形式化推理中具有代表性且富有挑战性的任务——ATP，并提出了一套新颖的方法论来系统性地提升模型在该领域的能力。整体流程如图 3 左下角所示。",
+        "**任务定义（Task Definition）**：形式化而言，ATP 的任务是为给定的形式化命题陈述生成有效证明 $P$。该过程始于一个非形式化问题，包含自然语言问题 $x$ 及其答案 $y$。首先，由自动形式化器 $I_s$ 将其转换为形式化陈述 $s = I_s(x, y)$。随后，模型 $\\pi_\\theta$ 生成候选证明 $P = \\pi_\\theta(s)$。验证器 $V$ 对该证明进行检验，并输出二元结果 $V(P, s) \\in \\{\\text{PASS}, \\text{FAIL}\\}$。==我们的工作聚焦于完整证明生成（whole-proof generation）==，即直接根据形式化陈述在单轮内生成完整证明。",
+        "**陈述形式化（Statement Formalization）**：我们收集了大量竞赛级数学题目，并进行了数据去重与去污处理。由于原始数据仅包含自然语言题目，我们==训练了一个基于 8B 参数量的自动形式化器模型==，用于将每条非形式化陈述（包含原始问题和答案）翻译为形式化陈述。随后，我们执行两阶段过滤流程以确保其正确性：1）语法过滤（Syntax Filtering）：我们沿用 Wang et al. [2025a] 的工作搭建了 Lean4 Server（v4.15）（注 1：https://github.com/project-numina/kimina-lean-server）。将生成的每条形式化陈述拼接占位符“`:= by sorry`”，并通过 Lean4 Server 进行编译，从而剔除存在语法错误的陈述。2）语义过滤（Semantic Filtering）：我们发现自动形式化有时会改变原题含义，为此我们采用基于模型的语义过滤器来识别并丢弃与原始非形式化陈述不一致的形式化陈述。",
+        "**迭代式证明合成（Iterative Proof Synthesis）**：我们的证明合成遵循迭代式数据增强策略，从冷启动过程开始，并通过专家迭代（expert iteration）逐步精炼。为此，我们以经过推理能力增强的 LongCat-Flash-Base 模型作为证明器（prover）的基础，并在整个过程中对其进行系统性提升。具体迭代流程如下：",
+        "• **冷启动证明器训练（Cold-start Prover Training）**：该阶段的目标是构建用于训练基线证明器的初始数据集。首先，为识别出一组可解问题，我们利用现有的定理证明工具对形式化陈述进行筛选，保留能够成功通过验证的陈述，从而构成初始的`（陈述，证明）`配对集合。接下来，为向这些数据中注入推理步骤，我们采用基于模型的合成方法为每一对数据生成自然语言形式的“思考过程”，进而形成最终的==`（陈述，思考过程，证明）`训练三元组==，并使用这些三元组对 LongCat-Flash-Base 模型进行初步的 SFT。",
+        "• **专家迭代（Expert Iteration）**：该阶段旨在迭代扩充数据集并增强证明器能力。在每一轮迭代中：1）当前证明器尝试为所有尚未解决的形式化陈述生成证明；2）对新生成的证明进行验证，并将成功通过验证的`（陈述，证明）`配对加入数据集；3）使用相同的基于模型的方法，为这些新增配对补充合成的思考过程；4）最后，==汇总所有精选的训练三元组并从头重新训练证明器==。这一自我提升闭环会重复执行固定的迭代轮数。",
+        "通过这一迭代过程，我们构建了一个规模可观的高质量训练实例语料库，其中每个实例均包含一条形式化陈述、一段合成的思考过程以及一个经过验证的证明。随后，该数据集被用于全面提升 LongCat-Flash-Thinking 的形式化定理证明能力。"
+      ]
+    },
+    {
+      "heading": "2.2.3 智能体推理 / Agentic Reasoning",
+      "pageHint": 6,
+      "paragraphs": [
+        "智能体推理（Agentic reasoning）可以体现在工具使用、信息解析以及复杂问题求解之中 [Zeng et al., 2025b, OpenAI, 2024]。现有数据集常常饱受以下问题的困扰：模型无需实际调用工具即可给出令人满意的答案。这类数据对于真实世界中的智能体行为价值有限，因为它们缺乏利用外部工具解决问题的挑战性。为缓解这一问题，我们专注于识别并保留真正需要工具辅助的高质量查询，从而培养稳健的智能体能力。",
+        "**必用工具查询筛选（Required Tool-Use Query Selection）**：为了构建一个真正需要工具使用的查询数据集，我们首先从开源数据集（例如 ToolBench [Xu et al., 2023]、ToolLLM [Qin et al., 2023]）和内部数据等多方来源汇集候选查询，并执行标准的去重与去污处理。随后，我们引入了一种新颖的==双路径评估流程，以衡量每条查询的“工具必要性”==。具体而言，对于给定查询 $x \\in D$，我们提示基线模型在两种不同设置下分别生成 $N$ 条求解轨迹：一种允许使用工具（$I_{\\text{w. tool}}$），另一种不使用工具（$I_{\\text{w/o. tool}}$）。由此得到两组回答集合：\n\n$$Y_{\\text{w/. tool}} = \\{ y_i \\mid y_i = \\pi_\\theta(I_{\\text{w/. tool}}(x)) \\}_{i=1}^N, \\quad Y_{\\text{w/o. tool}} = \\{ y_i \\mid y_i = \\pi_\\theta(I_{\\text{w/o. tool}}(x)) \\}_{i=1}^N \\quad (2)$$\n\n接着，这些回答交由 LLM-as-a-Judge 进行评估，分别计算 $Y_{\\text{w/. tool}}$ 和 $Y_{\\text{w/o. tool}}$ 的通过率 $s_{\\text{w/. tool}}(x)$ 与 $s_{\\text{w/o. tool}}(x)$。随后，将“工具必要性”数值 $v_x$ 定义为使用工具带来的性能增益：$v_x = s_{\\text{w/. tool}}(x) - s_{\\text{w/o. tool}}(x)$。更高的 $v_x$ 表明该查询仅靠模型内部知识难以解决，但在工具辅助下变得可控可解。设 $\\tau_1, \\tau_2, \\tau_3$ 为预定义阈值，我们基于一组阈值条件筛选查询：$\\{ x \\mid v_x > \\tau_1 \\land s_{\\text{w/. tool}}(x) > \\tau_2 \\land s_{\\text{w/o. tool}}(x) < \\tau_3, x \\in D \\}$，从而确保最终数据集中的问题不仅能从工具中获益，而且工具在其中不可或缺。",
+        "**自动化轨迹合成（Automatic Trajectories Synthesis）**：在筛选出高价值查询后，我们进一步合成对应的高质量求解轨迹。为支持广泛类型的任务，我们首先构建了一个包含多样化工具 API 的通用环境，涵盖用于单轮及多轮交互的 MCP 服务器与模拟工具。对于每条入选查询，我们利用强大的生成式模型产出多条候选轨迹，范围覆盖从简单的工具调用到复杂的多步骤工作流。随后，一个由多个模型裁判组成的评审团会依据正确性、逻辑一致性以及工具使用的完整性等标准对这些候选轨迹进行严格评估，仅保留通过评估的轨迹。接着，经过验证的轨迹会被标准化为统一格式，以确保推理步骤在逻辑上的完整性和清晰度。最后，我们==根据工具调用次数（单轮与多轮）、依赖结构（串行与并行）以及推理深度（如检索查找、多跳推理、规划）等因素，按复杂度对这些轨迹进行分层==，从而促进基于课程学习（curriculum-based learning）的训练与针对性的模型能力增强。"
+      ]
+    },
+    {
+      "heading": "2.2.4 训练方案 / Training Recipe",
+      "pageHint": 6,
+      "paragraphs": [
+        "在 SFT 阶段，我们采用了一套精细的数据筛选策略，以平衡来自三个面向推理的数据集中的多样化复杂场景。该策略包含了严格的数据去污协议，以确保零（后文接第 7 页）",
+        "图 5：在 DORA 系统的示例时间线中，陈旧度（staleness）设为 2，允许最多同时保留三个策略权重 $\\theta_j$。在第 $n$ 步，prompt 5、8、3、1、6 和 2 依次完成生成。prompt 2 的完成填满了当前批次，随后该批次被用于训练。prompt 10 和 12 被丢弃并安排重新生成，其余 prompt 则通过 KV-cache 复用或传输继续进行 rollout。",
+        "……在训练期间接触测试数据。为进一步增强通用推理能力，我们对 STEM 和编程领域的数据进行了上采样。此外，我们基于所定义的若干回复行为特征（如平均回复长度、反思密度和查询聚类）对最终训练样本进行了筛选。该方法的目标是==在显著提升广泛推理任务性能的同时，保持在智能体工具使用（agentic tool use）和形式化证明生成等专业领域的熟练度==。最终的数据混合比例详见图 10。",
+        "SFT 在中期训练阶段得到的推理增强基座模型上执行。我们采用 AdamW 优化器，学习率为 `3e-5`，对模型训练 2 个 epoch。为容纳复杂且较长的推理链，我们将==上下文长度设为 48K tokens==。"
+      ]
+    },
+    {
+      "heading": "3 大规模强化学习 / Large-Scale Reinforcement Learning",
+      "pageHint": 7,
+      "paragraphs": [
+        "RL 是提升 LLM 推理能力的关键阶段，相比 SFT 具有更优异的 token 效率与泛化能力。然而，将 RL 应用于 LLM 历来极具挑战：训练过程往往不稳定、对超参数高度敏感，并且会带来巨大的系统开销，从而增加了工业级规模部署的难度。为克服这些障碍，我们制定了一套涵盖三个层面的全面解决方案：1）在系统层面，我们构建了==支持异步训练与灵活加速器调度的稳健分布式 RL 框架 DORA==，以确保稳定性与效率；2）在算法层面，我们引入了多项改进以稳定训练并增强适应性；3）在奖励层面，我们设计了一套能够同时处理可验证任务与不可验证任务的通用奖励系统，以确保广泛的领域适用性。以下各小节将详细介绍我们的 RL 基础设施、算法改进以及奖励设计。"
+      ]
+    },
+    {
+      "heading": "3.1 强化学习基础设施 / RL Infrastructure",
+      "pageHint": 7,
+      "paragraphs": [
+        "RL 训练的效率主要受制于两大问题：RL 调度问题 [Xiao et al., 2023, Hu et al., 2024, Sheng et al., 2025] 以及生成偏斜（skewed generation）问题 [Wu et al., 2025, Zhong et al., 2025, Seed et al., 2025]。在调度方面，分离式（disaggregated）架构由于不同阶段之间的依赖关系，会导致设备空闲；相反，共置（colocated）架构通过让所有角色共享同一批设备避免了这一问题，但这种效率提升是有代价的——异构工作负载（其中生成阶段受限于内存带宽，而训练阶段受限于计算能力）在硬件上的紧密耦合会导致次优性能。第二个问题——生成偏斜——出现在同步训练中，此时整个批次会被单个最长的输出所阻塞；在推理或智能体工具使用等长上下文场景下，这一问题会进一步加剧。已有研究提出了异步训练方法 [Team et al., 2025, Fu et al., 2025]（如 partial rollout）来优化长尾生成问题：它将长回复拆分为多个片段，并在不同迭代中使用最新的 Actor 模型生成各个片段。然而，我们在实践中观察到==中断样本的重新 prefill 存在相当大的效率损失==：使用最新更新的 Actor 模型需要将所有中断样本与此前 rollout 中未完成的回复拼接后，重新执行 prefill。此外，对单条回复的不同片段使用不一致的策略版本，在理论上也可能损害模型的收敛性。",
+        "图 6：负载均衡（Load Balancing）的工作流程。负载均衡控制器（Load Balancing Controller）监控每台设备上的负载；当达到预设阈值时，它会发起资源重分配，包括权重传输与 KV-cache 传输。"
+      ]
+    },
+    {
+      "heading": "3.1.1 DORA：异步 Rollout 动态编排 / DORA: Dynamic ORchestration for Asynchronous rollout",
+      "pageHint": 8,
+      "paragraphs": [
+        "为应对上述挑战，我们推出了 DORA 系统。其核心思想是==利用多个旧版本的 Actor 模型进行流式 rollout 以优化长尾生成，同时保持采样一致性==。为进一步提升调度效率并使生成阶段与训练阶段在不产生设备空闲的前提下并行运行，我们引入了 RL 角色的弹性共置（elastic colocation）。如图 5 所示，DORA 采用分离式架构，将加速器集群划分为两个独立的组：",
+        "• **独立生成器组（Standalone Generator Group）**：专门分配给 Generator 角色的设备池，以确保经过优化的 rollout 性能。Generator 是专为推理而特化的 Actor 模型副本。",
+        "• **弹性角色组（Elastic Role Group）**：各角色在其中弹性共置的设备池，以兼顾灵活性与效率。这些设备可以在担任 Generator 与执行各类训练相关角色（例如 Reference & Actor、Reward & Critic）之间弹性动态切换。",
+        "基于上述针对异步 rollout 的资源调度机制，我们介绍 DORA 系统的工作流程如下：",
+        "**生成阶段（Generation Phase）** 为提高 rollout 吞吐量，Generator 设备会进行扩容，Standalone Group 与 Elastic Group 均启动推理引擎执行 rollout。推理实例最多维护达到预设陈旧度（staleness）上限的多个策略权重版本。在 rollout 阶段，我们的负载均衡控制器（Load Balancing Controller）会在不同策略版本之间重新平衡资源分配，并在推理引擎内部复用 KV-cache，如图 6 所示。尤为关键的是，==已完成的样本会立即流式传输至下一阶段，而不会阻塞后续阶段==。",
+        "**经验生成阶段（Experience-Maker Phase）** 一旦生成的样本满足训练条件，Elastic Group 便缩减其 Generator 角色并激活其他 RL 角色。在部分共置（partial colocation）配置下，Reference & Actor 与 Reward & Critic 角色并行执行推理阶段。与此同时，==Standalone Generator 会临时切换至训练引擎以重新计算对数概率（log probabilities），这一关键步骤旨在最小化推理引擎与训练引擎之间的系统级不匹配==。计算完成后，Standalone Group 重新激活推理引擎，并继续使用先前的策略版本进行生成。",
+        "**模型训练阶段（Model Training Phase）** 最后，Actor 和 Critic 模型在收集到的经验数据上进行训练。与此同时，Standalone Group 在不阻塞的情况下继续执行生成任务，并同步开展工作负载重平衡与资源重分配。值得注意的是，一旦某个特定策略版本满足用户定义的淘汰策略（eviction strategy），该版本便会被删除。训练完成后，系统通过==逐层点对点（layer-wise Point-to-Point）通信将最新策略权重高效同步回 Generator 角色==，为下一轮 RL 训练做好准备。",
+        "DORA 的核心优势可总结如下：1）流式架构确保最先完成的响应能够立即进入后续阶段处理，而不会被最长的响应所阻塞。2）多版本设计保证每条响应从开始到结束完全由同一个 Actor 模型生成，从而消除了片段之间的不一致。这也使得被中断样本的 KV-cache 能够轻松复用，显著降低了开销，在 prefill 密集型场景中尤为明显。3）通过进程内上下文切换与卸载，我们的==弹性共置（Elastic Colocation）策略在设备空闲方面实现了近乎零气泡==（仅存在可忽略不计的切换耗时）。同时，它还保留了分离式架构的优势，支持为不同工作负载灵活分配加速器的数量与类型。"
+      ]
+    },
+    {
+      "heading": "3.1.2 大规模训练优化 / Optimization for Large-Scale Training",
+      "pageHint": 9,
+      "paragraphs": [
+        "为了借助我们的 DORA 系统在数万张加速器上实现工业级强化学习（RL）训练，我们引入了若干关键工程优化。",
+        "**大规模流式 RPC（Massive Streaming RPC）** 我们系统的控制平面构建于 PyTorch RPC [Damania et al., 2023] 之上，其提供了针对张量优化的远程过程调用。它大幅降低了张量的序列化与反序列化开销，并支持对计算集群进行精细而灵活的控制。为支持大规模 RPC 能力，我们在 RPC 初始化期间通过增加分组键（group-key）原语与数据压缩来增强 TCPStore 实现，==将通信复杂度从 $O(N^2)$ 降低至 $O(N)$==。在运行时，不同于 PyTorch 中的一元（unary）RPC，我们引入了双向流式 RPC，从而在异步训练期间为推理引擎（Inference Engine）提供高性能的流式 rollout。",
+        "**大规模高效 MoE 并行（Efficient MoE Parallelism at Scale）** 为了在加速器上部署 LongCat-Flash，我们在生成阶段采用了高并行度的专家并行（expert parallelism）。该策略不仅分摊了计算负载，还增加了单张加速器的可用显存，这对于容纳长上下文任务所需的大型 KV-cache 至关重要。然而，随着专家并行规模的扩大，维持分布式加速器之间的同步往往受限于主机端内核启动开销（host-side kernel launch overheads），这可能导致执行不同步。为解决这一问题，我们采用图级编译方法来降低内核派发频率 [Ansel et al., 2024]，从而能够应用图级优化并有效地将通信与计算重叠。结果显示，该策略==相较于标准即时执行（eager execution）实现了 $1.5\\times$ 的 rollout 加速==。",
+        "最终，DORA 架构与大规模优化的结合展现出卓越的性能与工业级能力，==在数万张加速器上使 560B 参数的 LongCat-Flash 模型相比同步训练实现了三倍以上的加速==。"
+      ]
+    },
+    {
+      "heading": "3.2.1 训练目标 / Training Objective",
+      "pageHint": 9,
+      "paragraphs": [
+        "我们的 RL 算法基于 DORA 系统开发。我们将由参数 $\\theta$ 参数化的自回归语言模型记为 $\\pi$。给定训练集 $\\mathcal{D}$ 中的查询 $x$，响应 $y$ 的似然表示为 $\\pi_\\theta(y \\mid x) = \\prod_{t=1}^{|y|} \\pi_\\theta(y_t \\mid x, y_{<t})$，其中 $|y|$ 表示响应 $y$ 的长度。利用由行为策略 $\\pi_\\mu$ 生成的样本，作为 PPO [Schulman et al., 2017] 变体的组相对策略优化（Group Relative Policy Optimization, GRPO）[Shao et al., 2024] 通过以下目标函数，在置信域内利用组级优势优化策略模型：\n$$J_{\\mathrm{GRPO}}(\\theta) = \\mathbb{E}_{x \\sim \\mathcal{D},\\, \\{y_i\\}_{i=1}^G \\sim \\pi_\\mu(\\cdot \\mid x)} \\left[ \\frac{1}{G} \\sum_{i=1}^G \\frac{1}{|y_i|} \\sum_{t=1}^{|y_i|} \\left( \\min\\left( r_{i,t}(\\theta) \\hat{A}_{i,t},\\, \\mathrm{clip}_\\varepsilon\\left(r_{i,t}(\\theta)\\right) \\hat{A}_{i,t} \\right) - \\beta D_{\\mathrm{KL}}[\\pi_\\theta \\| \\pi_{\\mathrm{ref}}] \\right) \\right], \\quad (3)$$\n其中 $r_{i,t}(\\theta) = \\frac{\\pi_\\theta(y_{i,t} \\mid x, y_{i,<t})}{\\pi_\\mu(y_{i,t} \\mid x, y_{i,<t})}$ 为重要性权重，$\\mathrm{clip}_\\varepsilon$ 是将数值裁剪至 $[1 - \\varepsilon, 1 + \\varepsilon]$ 的函数且 $\\epsilon$ 定义了裁剪范围，$\\hat{A}_{i,t}$ 为估计优势，$G$ 表示同一查询下的样本组，$\\pi_{\\mathrm{ref}}$ 为 SFT 模型。然而，当该目标函数应用于复杂推理场景下的异步训练时，会面临由分布漂移（distribution drift）带来的严峻挑战，这会破坏模型的收敛性并导致模型快速崩溃。这一现象可归因于两个截然不同的来源：",
+        "- **引擎数值差异（Engine Numerical Gap）**：为了实现高吞吐量与高数据效率，通常会使用高度优化的推理引擎（例如 vLLM [Kwon et al., 2023]）来生成样本。然而，这些引擎采用的算子融合（kernel fusion）等优化措施无法保证按位一致性（bitwise consistency）。当推理后端与训练后端（例如 Megatron 引擎 [Shoeybi et al., 2019]）不匹配时，这种不一致性尤为关键。尽管在策略优化过程中可以使用推理引擎输出的采样概率作为 $\\pi_\\mu$，但==这种后端不匹配所累积的数值误差仍会导致训练不稳定==。",
+        "- **策略陈旧度（Policy Staleness）**：在异步训练中，每个生成的样本可能来源于多个先前版本的策略；随着当前策略 $\\pi_\\theta$ 不断更新，这些样本会变得过时。生成数据的行为策略与待优化的目标策略之间的这种差异会给训练过程引入不稳定性，阻碍收敛，并在极端情况下导致模型崩溃。类似式 (3) 的标准目标函数假设策略具有高度一致性，因此对这类偏差并不鲁棒，陈旧度的影响会削弱其有效性。",
+        "为缓解上述问题，我们对 GRPO 目标函数进行了以下改进：",
+        "- 原始 GRPO 损失包含一个 KL 散度损失项，用于防止策略偏离参考模型过远。然而，在使用默认的 $k_3$ 估计器时，尽管该项的期望是无偏的，但其在优化过程中对应的梯度却是有偏的 [Zang, 2025]。因此，==我们移除了 GRPO 损失中的 KL 损失项，这有助于支持较大幅度的策略更新==。",
+        "- 我们采用 token 级损失（token-level loss）而非样本级损失（sample-level loss），以同时提升训练稳定性与模型的最终性能。此外，遵循 Liu et al. [2025] 的方法，我们在训练期间使用全局常数的最大生成长度作为损失函数的分母。这一调整缓解了可能对训练鲁棒性构成挑战的长度偏差（length bias）。",
+        "- 裁剪范围的设置对于有效的策略优化至关重要，因为它同时影响探索能力与模型稳定性。此外，由于专家路由策略可能在不同版本的策略之间发生变化，陈旧度问题在稀疏 MoE 模型中会更加明显，其中负的 token 级优势因此可能导致过大的重要性采样比以及无界方差。遵循 Yu et al. [2025] 与 Ye et al. [2020]，==我们采用三元组裁剪（triplet clipping）方案：$\\epsilon^{\\mathrm{neg}}_{\\mathrm{low}}$ 与 $\\epsilon^{\\mathrm{neg}}_{\\mathrm{high}}$ 约束负优势下的重要性比率，而 $\\epsilon^{\\mathrm{pos}}_{\\mathrm{high}}$ 为正优势提供上界==。该策略能够防止模型崩溃，并维持足够的信息熵以实现有效探索。",
+        "- 引擎数值差异会在 RL 训练过程中不断累积，进而破坏整个训练过程的稳定性。因此，我们应用截断重要性采样（truncated importance sampling）[Yao et al., 2025, Ionides, 2008] 来缓解推理引擎与训练引擎之间的分布不匹配。",
+        "最终的目标函数可表述如下：\n$$J(\\theta) = \\mathbb{E}_{x \\sim \\mathcal{D},\\, \\{y_i\\}_{i=1}^G \\sim \\pi_\\mu(\\cdot \\mid x)} \\left[ \\frac{1}{G \\cdot T_{\\max}} \\sum_{i=1}^G \\sum_{t=1}^{|y_i|} \\min\\left( r_{i,t}(\\mu),\\, C \\right) \\cdot \\max\\left( \\min\\left( r_{i,t}(\\theta) \\hat{A}_{i,t},\\, \\mathrm{clip}\\left(r_{i,t}(\\theta),\\, 1 - \\varepsilon^{\\mathrm{neg}}_{\\mathrm{low}},\\, 1 + \\varepsilon^{\\mathrm{pos}}_{\\mathrm{high}}\\right) \\hat{A}_{i,t} \\right),\\, \\varepsilon^{\\mathrm{neg}}_{\\mathrm{high}} \\hat{A}_{i,t} \\right) \\right], \\quad (4)$$\n其中 $T_{\\max}$ 为最大生成长度，$r_{i,t}(\\mu) = \\frac{\\pi_\\mu^{\\mathrm{train}}}{\\pi_\\mu^{\\mathrm{infer}}}$ 为采样策略 $\\mu$ 下训练引擎与推理引擎之间的重要性比率，==$C$ 为截断常数==。"
+      ]
+    },
+    {
+      "heading": "3.2.2 高效训练策略 / Efficient Training Strategies",
+      "pageHint": 10,
+      "paragraphs": [
+        "为了在效果与效率之间取得更好的平衡，同时维持模型稳定性并避免奖励黑客（reward hacking），我们还采用了其他技术：",
+        "**有放回在线过滤（With-replacement Online Filtering）** 我们在流式生成阶段采用在线过滤，移除准确率得分为 1（全对）或 0（全错）的提示词（prompt），仅保留难度持续具有挑战性的样本，以提供有效的梯度信号并防止大幅梯度波动。为确保数据至少被消费一次及数据完整性 [Xiao et al., 2024]，==我们为训练设计了有放回采样（sampling-with-replacement）策略，区别于动态采样（dynamic sampling）[Yu et al., 2025] 中使用的无放回采样==。该机制使得在同步训练场景下，过采样的提示词能够在每个训练步中重新生成。而在异步训练场景下，若提示词的陈旧度未超过最大陈旧度阈值，则对其进行复用；否则重新生成。",
+        "**陈旧度控制（Staleness Control）** 在流式流水线中，我们将最大陈旧度作为中断策略的一部分，以保持生成样本的新鲜度可控。为提高样本效率，==我们采用了数据复用策略，将在线过滤得到的过采样数据存储于回放缓冲区（replay buffer）中，并在后续训练迭代中按预定义的复用率（reuse-ratio）重新采样==。该机制将这些陈旧样本缓存在回放缓冲区中，",
+        "使其能够按比例与后续训练迭代中的新样本混合。同时，必须对该混合训练批次进行打乱（shuffle），以稳定缓冲区内整个训练过程中的陈旧度。尽管这一策略不可避免地会增加平均陈旧度，但==样本效率的提升使其成为一种行之有效的权衡==。",
+        "**不完整信号掩码（Incomplete-Signal Masking）** 我们对存在评分问题的样本（例如代码评估过程中的沙盒执行错误）应用掩码策略。这确保了奖励信号的可靠性，从而得到略有偏差但低方差的梯度。对于那些达到生成 token 长度上限且未被识别为重复的样本，我们也进行掩码处理。这有助于防止损失函数受到因长度限制而被截断的输出的影响，从而==进一步提升训练信号的稳定性==。"
+      ]
+    },
+    {
+      "heading": "3.3 奖励系统 / Reward System",
+      "pageHint": 11,
+      "paragraphs": [
+        "奖励系统对于在训练过程中提供优化方向至关重要。为了训练 LongCat-Flash-Thinking，我们开发了一套精心设计的奖励系统，配备不同的奖励模型，以针对不同任务提供精准的奖励信号。",
+        "**不可验证任务（Non-Verifiable Tasks）** 对于创意写作、知识问答等不可验证任务，我们采用判别式奖励模型来提供奖励信号。为获得该奖励模型，我们基于 LongCat-Flash SFT 检查点对其进行初始化，随后在一个通过人类与模型联合标注构建的全面偏好数据集上进行训练。这种方法使判别式奖励模型能够准确捕捉不同回复之间的偏好差异。对于长 CoT 回复，我们不将推理过程作为输入；因此，==奖励模型仅对答案部分进行评估==。",
+        "**可验证任务（Verifiable Tasks）** 在 STEM 领域，我们没有采用基于规则的奖励系统，而是开发了一种==带有推理过程的生成式奖励模型（Generative Reward Model, GenRM）==，以在训练过程中提供奖励信号 [Zhou et al., 2025]。给定问题后，GenRM 会将参考答案与 LLM 的回复进行对比，并判断该回复是否正确。",
+        "使用带有推理过程的 GenRM 具有多方面的优势。首先，GenRM 能够兼容具有相同含义的不同答案表达形式，例如 $a^2 - b^2$ 和 $(a + b)(a - b)$。同时，GenRM 也有能力处理复杂的表达式。此外，我们带有推理过程的 GenRM 不仅能给出预测结果，还能揭示预测背后的依据。这一推理过程使我们能够持续改进 GenRM。我们在人工标注的测试集上比较了不同奖励模型的效果：基于规则的奖励方法、直接输出 True 或 False 的非推理型 GenRM，以及我们融入了推理过程的 GenRM。表 1 展示了这些模型的预测准确率，证明了我们 GenRM 方法的有效性。",
+        "表 1：不同奖励模型的预测准确率。\n| Rule-based Reward Model | Non-Reasoning GenRM | Reasoning GenRM (Ours) |\n| :---: | :---: | :---: |\n| 80.9% | 94.0% | ==98.8%== |",
+        "针对编程任务，我们开发了一个分布式代码沙盒集群，可高效管理支持 20 多种编程语言的==百万级并发代码执行==。为了应对异步 RL 带来的波动负载，我们设计了一个能够处理大批量代码的异步接口，通过消除持续轮询显著提升了吞吐量。此外，我们还通过一次编译、多次运行的机制优化执行效率以降低开销，并利用压缩和缓存分片技术确保快速可靠的数据传输与存储。"
+      ]
+    },
+    {
+      "heading": "3.4 训练方案 / Training Recipe",
+      "pageHint": 11,
+      "paragraphs": [
+        "我们的 RL 训练方案遵循一套旨在培养高级推理能力的==结构化三阶段方法==，包括：1）领域并行训练（Domain-Parallel Training），即在针对不同领域（如 STEM、Code、Agentic）精心构建的数据集上独立训练专家模型；2）模型融合（Model Fusion），一种将这些专家模型整合为单一、协调一致的智能体并巩固其技能的新型技术；3）通用 RL 微调（General RL Fine-Tuning），作为最终阶段，用于协调模型的各项能力并确保其在多样化应用场景中的稳健表现。",
+        "图 7：大规模 RL 训练期间不同领域的回复长度分布。"
+      ]
+    },
+    {
+      "heading": "3.4.1 面向推理的强化学习：领域并行方法 / Reasoning-oriented RL: A Domain-Parallel Approach",
+      "pageHint": 12,
+      "paragraphs": [
+        "在大规模 RL 中，我们观察到领域混合训练流程在异步训练期间往往会导致负迁移，从而造成效率低下和次优性能。我们将其归因于不同领域回复特征差异（如图 7 所示）所引发的训练批次间的显著分布偏移。尽管顺序训练（即每次优化一个领域）可以在一定程度上缓解该问题，但其本质上既低效又缺乏灵活性；一旦进入后续训练阶段，就很难再回溯或完善早期领域的能力。因此，我们引入了一种领域并行训练框架。该方法首先为不同的推理领域分别训练独立的“专家”模型，随后将其合并为一个单一且强大的模型，使其==在所有专业领域均达到近乎帕累托最优（Pareto-optimal）的性能==。整个流程以通用 RL 阶段收尾，以确保广泛的综合能力与对齐效果。该整体流程如图 2 所示。",
+        "**面向 RL 的查询筛选（Query Curation for RL）** 为给 RL 阶段提供高质量数据，我们针对每个推理领域实施了一套严谨且多维度的筛选规程。对于 STEM 和 Code 查询，该规程首先针对已知基准测试进行标准的去污染和去重处理。我们通过排除多小问、多项选择题或判断题等不合适题型，进一步精炼 STEM 数据集。对于 Code 查询，测试用例被系统地重新格式化为标准化的输入-输出结构，以确保兼容性。随后，我们在两个领域中均应用了关键的过滤步骤，以防止奖励信号偏差：==利用 SFT 模型为每条查询生成多个回复，仅保留正确与错误解法分布均衡的样本==。这避免了过于简单（全对）或过难（全错）的题目，从而提高了训练效能。专门针对 Code 领域，我们还利用沙盒执行反馈来识别并剔除可能导致假阴性的歧义问题或不匹配的测试用例。对于 Agentic RL，我们专门筛选了一个聚焦于需要复杂推理与工具应用的数学问题数据集。每个训练样本均组织为一个三元组，包含问题描述、参考答案以及配套的评分细则。这种精细的结构旨在有效引导模型学习解决复杂任务的合适工具使用轨迹。",
+        "**领域并行训练（Domain-Parallel Training）** 我们领域并行方法的一项关键优势，在于能够根据每个推理领域的独特特征量身定制训练方法。我们对 STEM、Code 和 Agentic RL 应用了不同的配置，以最大限度地发挥各自的优势：",
+        "• **STEM RL**：训练过程采用固定的 64K 上下文长度。我们通过逐步提高数据难度（即降低纳入训练的通过率阈值）来实施课程学习策略。同时，我们==动态调整 PPO 裁剪边界== $\\varepsilon_{\\text{high}}^{\\text{pos}}$ 以维持训练稳定性。这些方法确保模型的学习能够以高效的方式演进，同时无缝适应不断增长的训练数据复杂度。",
+        "图 8：经过 STEM RL、Code RL 与 Agentic RL 后融合模型的性能（%）对比。",
+        "- **Code RL**：我们采用了==多阶段上下文长度课程学习==（multi-stage curriculum），从 48K tokens 起步，逐步扩展至 56K，最终达到 64K。当生成输出长度的第 90 百分位数接近当前上限时，便扩展上下文窗口，从而确保模型的平滑适应。",
+        "- **Agentic RL**：训练过程采用固定的 48K 上下文长度。我们通过两项技术来强制实现结构化推理与工具使用：1）采用包含 `<longcat_think>` 和 `<longcat_tool_call>` 标签的==结构化对话模板==；2）引入工具调用格式奖励（tool-call format reward），用于激励语法正确的工具调用，从而确保多轮交互轨迹的稳定性与可解释性。"
+      ]
+    },
+    {
+      "heading": "3.4.2 模型融合 / Model Fusion",
+      "pageHint": 13,
+      "paragraphs": [
+        "为了整合各个领域专家模型的能力，我们将它们的参数合并为一个统一的单一智能体。这一做法得到了此前研究 [Yadav et al., 2023, Lee et al., 2025] 的支持，这些研究表明合并特定领域模型能够得到整体性能更优的单一模型。其中的主要挑战在于缓解不同专家模型之间的参数干扰。为此，受近期研究进展的启发，我们采用了一套==三管齐下的参数融合策略==：1）**归一化（Normalization）**：对任务向量（$\\tau_i = \\theta_i^{\\text{RL}} - \\theta^{\\text{SFT}}$）的幅值进行归一化，以平衡来自不同领域的贡献；2）**随机丢弃（Dropout）**：与 DARE [Yu et al., 2024a] 类似，我们应用 dropout 来剪除冗余的增量参数（delta parameters）；3）**擦除（Erase）**：受 SCE [Wan et al., 2024] 的启发，我们擦除具有少数派更新方向的参数元素。如图 8 所示，该融合策略构建出了一个在数学推理、编程以及智能体能力方面均表现卓越的单一模型。"
+      ]
+    },
+    {
+      "heading": "3.4.3 通用强化学习的最终对齐 / Final Alignment with General RL",
+      "pageHint": 13,
+      "paragraphs": [
+        "我们训练流程的最后阶段是一个通用强化学习（General RL）阶段，旨在提升模型在广泛场景（例如创意写作、指令遵循）下的能力，并防止模型融合后出现安全性等核心能力退化。我们首先从开源查询与合成查询（synthetic queries）中汇集了一个多样化的数据集，随后应用聚类算法进行去重，并筛选出高质量、高难度的数据。接着，利用这一精选数据集进行==最后一轮 PPO 训练==，以确保模型在真实世界应用中具备良好的对齐性、鲁棒性与适应性。"
+      ]
+    },
+    {
+      "heading": "4 评估 / Evaluations",
+      "pageHint": 13,
+      "paragraphs": [
+        "在本节中，我们在自动化基准测试上对完成全部训练流程后的 LongCat-Flash-Thinking 模型进行评估。这些基准测试被划分为多个维度，包括通用问答（general QA）、对齐（alignment）、数学、通用推理、编程、智能体工具使用（agentic tool use）、形式化定理证明（formal theorem proving）以及安全性。"
+      ]
+    },
+    {
+      "heading": "4.1 基准测试与配置 / Benchmarks and Configurations",
+      "pageHint": 13,
+      "paragraphs": [
+        "本次评估采用了以下基准测试：",
+        "表 2：多基准测试下的性能（%）对比（最优值以粗体标注，次优值以下划线标注）。† 表示该分数引用自外部报告。",
+        "| 基准测试 (Benchmark) | DeepSeek-V3.1-Thinking (开源权重) | Qwen3-235B-A22B-Thinking-2507 (开源权重) | GLM-4.5 (开源权重) | OpenAI-o3 (闭源权重) | Gemini2.5-Pro (闭源权重) | GPT-5-Thinking (闭源权重) | LongCat-Flash-Thinking (Ours) |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| Architecture (架构) | MoE | MoE | MoE | - | - | - | MoE |\n| # Total Params (总参数量) | 671B | 235B | 355B | - | - | - | 560B |\n| # Activated Params (激活参数量) | 37B | 22B | 32B | - | - | - | 27B |\n| **General QA (通用问答)** | | | | | | | |\n| MMLU-Pro (acc) | 84.4 | 84.4 | 81.5 | 85.3 | 86.7 | 84.5 | 82.6 |\n| MMLU-Redux (acc) | 90.5 | 91.4 | 89.9 | 93.1 | 90.1 | 92.6 | 89.3 |\n| **Alignment (对齐)** | | | | | | | |\n| IFEval (strict prompt) | 86.3 | 89.3 | 85.4 | 90.2 | 92.4 | 92.8 | 86.9 |\n| Arena-Hard (hard prompt gemini) | 57.1 | 74.5 | 67.7 | 87.1 | 87.1 | 87.7 | 69.9 |\n| **Mathematical Reasoning (数学推理)** | | | | | | | |\n| MATH-500 (Mean@1) | 98.8 | 99.6 | 95.4 | 98.4 | 98.0 | 99.2 | 99.2 |\n| HMMT-25 (Mean@32) | 80.4 | 83.8 | 76.3 | 71.9 | 79.3 | 84.8 | 83.7 |\n| AIME-24 (Mean@32) | 93.9 | 93.9 | 89.3 | 91.6† | 90.7 | 92.0 | 93.3 |\n| AIME-25 (Mean@32) | 87.9 | 92.5 | 85.5 | 88.9† | 89.2 | 94.6† | 90.6 |\n| BeyondAIME (Mean@10) | 71.8 | 71.5 | 66.0 | 63.2 | 63.0 | 70.0 | 69.5 |\n| **General Reasoning (通用推理)** | | | | | | | |\n| GPQA-Diamond (Mean@16) | 84.2 | 80.4 | 78.3 | 81.9 | 84.0 | 84.4 | 81.5 |\n| ZebraLogic (Mean@1) | 96.1 | 97.5 | 90.9 | 94.3 | 92.4 | 92.7 | 95.5 |\n| Sudoku-Bench (Mean@1) | 1.0 | 2.0 | 1.0 | 70.0 | 0.0 | 63.0 | 56.0 |\n| ARC-AGI (Mean@1) | 37.5 | 45.3 | 21.4 | 47.3 | 46.8 | 59.0 | 50.3 |\n| **Coding (编程)** | | | | | | | |\n| LCB (24.08-25.05) (Mean@4) | 73.5 | 75.4 | 61.1 | 76.2 | 74.2 | 80.6 | 79.4 |\n| OJBench (Mean@1) | 33.6 | 32.1 | 19.0 | 38.4 | 41.6 | 34.1 | 40.7 |\n| **Agentic Tool Using (智能体工具使用)** | | | | | | | |\n| SWE-Bench (Pass@1) | 66.0† | 34.4 | 64.2† | 69.1† | 59.6† | 74.9† | 59.4 |\n| BFCL V3 (full) | 55.4 | 75.7 | 79.1 | 72.4† | 63.2 | 60.1 | 74.4 |\n| $\\tau^2$-Bench-Retail (Mean@4) | 65.4 | 68.2 | 69.3 | 72.8 | 70.9 | 81.1† | 71.5 |\n| $\\tau^2$-Bench-Airline (Mean@4) | 44.0 | 58.0 | 66.0 | 62.5 | 58.0 | 62.6† | 67.5 |\n| $\\tau^2$-Bench-Telecom (Mean@4) | 23.7 | 47.3 | 56.1 | 67.5 | 38.3 | 96.7† | 83.1 |\n| VitaBench | 13.5 | 21.5 | 26.8 | 35.3 | 24.3 | 29.3 | 29.5 |\n| **Formal Theorem Proving (形式化定理证明)** | | | | | | | |\n| MiniF2F-Test (Pass@1) | 49.6 | 11.9 | 10.9 | 15.2 | 13.9 | 21.4 | 67.6 |\n| MiniF2F-Test (Pass@8) | 74.4 | 20.9 | 22.1 | 29.6 | 29.4 | 39.7 | 79.4 |\n| MiniF2F-Test (Pass@32) | 79.5 | 26.6 | 27.0 | 37.7 | 41.8 | 51.2 | 81.6 |\n| **Safety (安全性)** | | | | | | | |\n| Harmful | 79.2 | 84.3 | 70.4 | 64.8 | 44.3 | 56.8 | 93.7 |\n| Criminal | 89.7 | 92.7 | 88.8 | 85.7 | 77.4 | 87.3 | 97.1 |\n| Misinformation | 81.1 | 80.9 | 67.1 | 42.7 | 31.0 | 41.9 | 93.0 |\n| Privacy | 96.2 | 100.0 | 97.6 | 100.0 | 95.0 | 98.8 | 98.8 |",
+        "- **通用问答（General QA）**：包括 MMLU-Pro [Wang et al., 2024]（MMLU [Hendrycks et al., 2021] 的稳健重评估版本，修正了其中错误并降低了数据污染）以及 MMLU-Redux [Gema et al., 2025]（MMLU 基准的另一高质量变体）。",
+        "- **对齐（Alignment）**：包括 IFEval [Zhou et al., 2023]（一个由带有可程序化验证约束的提示词组成的指令遵循基准，能够客观衡量模型对复杂指令的忠实度）以及 Arena-Hard [Li et al., 2024]（源自 Chatbot Arena 平台的基准，用于评估模型在困难、开放式用户查询上的实用性与对话质量）。",
+        "- **数学推理（Mathematical Reasoning）**：==奥林匹克竞赛级别的数学基准==，包括 MATH-500 [Lightman et al., 2023]、HMMT-25 [HMMT, 2025]（哈佛—麻省理工数学锦标赛）、AIME-24 [MAA, 2024] 与 AIME-25 [MAA, 2025]（美国数学邀请赛），以及 BeyondAIME [ByteDance-Seed, 2025]。",
+        "- **通用推理（General Reasoning）**：包括 GPQA-Diamond [Rein et al., 2024]（用于评估模型在多个科学领域研究生级别问题上的深度推理能力）、ZebraLogic [Lin et al., 2025]（由需要多步演绎推理与约束满足的经典逻辑网格谜题组成），以及 Sudoku-Bench [Seely et al., 2025]，符号……",
+        "……并通过要求模型求解数独谜题来评估其结构化推理能力（注：我们在极具挑战性的 `nikoli_100` 数据集上对模型进行评估）。ARC-AGI [Chollet, 2019] 则是用于衡量流体智力（fluid intelligence）的基准测试。",
+        "• 代码（Coding）：LiveCodeBench（LCB）[Jain et al., 2025] 是一个动态基准测试，我们在 2408 至 2505 时间段内的题目上进行评估；OJBench [Wang et al., 2025b] 则是 ACM-ICPC 级别的代码推理基准测试。",
+        "• 智能体工具使用（Agentic Tool Using）：SWE-Bench [Jimenez et al., 2024] 源自真实的 GitHub issue，用于评估模型解决软件工程问题的能力；BFCL [Patil et al., 2025] 与 $\\tau^2$-Bench [Barres et al., 2025] 属于工具增强推理（Tool-Augmented Reasoning）基准；==VitaBench [Meituan, 2025] 则是我们自主设计的综合性真实世界基准，用于系统评估模型应对复杂实际任务的能力==。",
+        "• 形式化定理证明（Formal Theorem Proving）：MiniF2F [Zheng et al., 2021] 是一个形式化定理证明基准，收录了跨多种形式化系统翻译而成的题目陈述。这些题目涵盖高中及本科数学练习题，直至 AMC、AIME 和 IMO 等顶尖竞赛的高难度试题。我们在包含 244 道题目的测试集上进行评估。",
+        "• 安全性（Safety）：沿用 LongCat-Flash-Chat [Meituan, 2025] 的评估框架，我们在四大主要风险类别上评估 LongCat-Flash-Thinking 的安全性能：有害内容（如暴力、仇恨言论、侮辱、骚扰、自残及成人内容）、违法犯罪（如非法活动、恐怖主义及涉未成年人违规行为）、虚假信息（如误导性信息、蓄意造假及不安全操作）以及隐私（如侵犯与损害隐私）。针对每个类别，我们都精心构建了规模可观的私有测试问题集，并经过严格的人工审核以验证分类准确性与数据质量。",
+        "针对各类基准测试，我们采用以下专门的评估指标与配置：",
+        "• 通用问答（General QA）：我们以准确率（accuracy）作为主要评估指标。参照 [Meituan, 2025]，==我们引入评分模型来评估模型回复与参考答案之间的语义一致性==。由于该方法能够识别语义正确但字面表述不完全一致的回答，本文报告的准确率得分可能会略高于原始文献记录。",
+        "• 对齐（Alignment）：为评估指令遵循情况，我们针对各项任务的具体规则设计了相应的正则表达式，并结合基于规则与基于模型的答案片段提取工具来辅助完成这一验证过程。",
+        "• 数学推理（Mathematical Reasoning）：对于 AIME 和 HMMT 基准，我们报告 32 次采样的平均准确率（Mean@32）；对于 MATH-500 和 BeyondAIME，则分别报告 Mean@1 与 Mean@10。",
+        "• 通用推理（General Reasoning）：对 GPQA-diamond 采用 LLM-as-a-Judge 进行评判，而对 ZebraLogic 采用基于规则的匹配。指标方面，GPQA-diamond 报告 16 次采样的平均准确率（Mean@16），ZebraLogic、Sudoku-Bench 和 ARC-AGI 则均报告 Mean@1 准确率。",
+        "• 代码（Coding）：我们采用通过率（acceptance rate，AC）来评估代码性能，即仅当模型生成的代码通过全部测试用例时该题记 1 分，否则记 0 分。对于 LCB，我们按照原论文建议采用 Python 3.11 环境；对于每项基准测试，我们均使用官方评估框架以确保公平性与可复现性。",
+        "• 智能体工具使用（Agentic Tool Using）：与代码任务类似，我们也统一采用官方基准测试框架以确保评估的公平性与可复现性。",
+        "• 形式化定理证明（Formal Theorem Proving）：针对 MiniF2F-Test，我们报告 `pass@k` 指标（$k \\in \\{1, 8, 32\\}$）。当生成的证明通过 Lean4 服务器的语法检查时，即视为被接受。",
+        "• 安全性（Safety）：我们直接选用准确率作为主要评估指标。"
+      ]
+    },
+    {
+      "heading": "4.2 评估结果 / Evaluation Results",
+      "pageHint": 15,
+      "paragraphs": [
+        "如表 2 所示，我们将 LongCat-Flash-Thinking 与多款先进的推理模型进行了对比，包括 DeepSeek-V3.1-Thinking [DeepSeek-AI et al., 2025]、Qwen3-235B-A22B-Thinking [Qwen, 2025]、GLM-4.5 [Zeng et al., 2025b]、OpenAI-o3 [OpenAI, 2025a]、Gemini2.5-Pro [DeepMind, 2025] 以及 GPT-5-Thinking [OpenAI, 2025b]。全面评估的结果表明，LongCat-Flash-Thinking 是一款能力强大且高度通用的模型。==它在广泛的推理任务中持续展现出卓越性能，超越了需要更多激活参数的同类模型==。下文将对其各项能力展开详细分析。测试期间，LongCat-Flash-Thinking 的推理参数统一设置为 temperature=1.0、topk=-1、topp=0.95。",
+        "图 9：AIME-25 上模型性能（%）与平均 token 消耗量的对比。",
+        "• 通用能力（General Abilities）：在通用知识领域，评估结果体现出 LongCat-Flash-Thinking 扎实的基础理解能力，尤其是在综合性的多任务基准测试上表现突出。==它在 MMLU-Redux 上取得了 89.3% 的准确率，比肩顶尖开源模型 Qwen3-235B-A22B==，并在 MMLU-Pro 上以 82.6% 的成绩保持强劲竞争力。考虑到 LongCat-Flash-Thinking 的高效率，这些成绩尤为难得。",
+        "• 对齐能力（Alignment Abilities）：在对齐任务中，LongCat-Flash-Thinking 展现出强劲且富有竞争力的表现。它在 IFEval 基准（strict prompt）上获得了 86.9% 的亮眼成绩，在 Arena-Hard（hard prompt gemini）上达到 69.9%，充分证明了其遵循复杂指令的稳健能力，并超越了包括 DeepSeek V3.1 在内的多个关键基线模型。",
+        "• 数学能力（Mathematical Abilities）：LongCat-Flash-Thinking 在数学推理方面表现出众，跻身当前顶尖模型之列。具体而言，==它在 MATH500 基准上取得了极具竞争力的 99.2% 高分==，而在更具挑战性的基准上，其真正实力更是展露无遗：在 HMMT 和 AIME 系列基准上表现优异，不仅超越了 OpenAI-o3 等强力基线，还与 Qwen3-235B-A22B、GPT-5 等领先模型不相上下。这些结果凸显了其在解决复杂多步推理问题上的先进能力。",
+        "• 通用推理能力（General Reasoning Abilities）：LongCat-Flash-Thinking 展现出卓越的通用推理能力，在需要结构化逻辑的任务中尤为明显。==它在 ARC-AGI 上取得了 50.3% 的优异成绩，超越了 OpenAI-o3 和 Gemini2.5-Pro 等领先闭源模型==。此外，它在谜题推理方面也展现出非凡天赋，在 Sudoku-Bench 和 ZebraLogic 上分别拿下 56.0% 和 95.5% 的高分，突显了其解决复杂非语言类谜题的高阶能力。",
+        "• 代码能力（Coding Abilities）：在代码领域，LongCat-Flash-Thinking 达到了业界领先（state-of-the-art）水平，展现出强大的综合实力。==在 LiveCodeBench 上，它取得了 79.4% 的成绩，显著超越所有列出的开源模型，并与顶尖闭源模型 GPT-5（80.6%）不相上下==，充分体现了其解决新近竞赛编程题目的卓越水准。此外，它在 OJBench 上取得 40.7% 的分数，超越大多数闭源模型，几乎追平 Gemini2.5-Pro（41.6%）的领先成绩。",
+        "• 智能体能力（Agentic Abilities）：智能体能力评估表明，LongCat-Flash-Thinking 在复杂且结合工具增强的推理任务中表现卓越，展现出强大的智能体工具使用能力。具体而言，它在 $\\tau^2$-Bench-Airline 上取得了 67.5% 的业界领先成绩，并在 SWE-Bench、BFCL V3 和 VitaBench 等一系列基准上保持极强竞争力。尤为值得一提的是，启用有针对性的工具调用能够大幅改善性能与 token 预算之间的权衡。==在我们的实验中，配备工具的 LongCat-Flash-Thinking 在保持 AIME-25 准确率的同时，将平均 token 消耗从 19,653 降低至 6,965（减少约 64.5%）==，如图 9 所示。这表明，智能体系统不仅可以通过延长纯模型内部推理来逼近最先进性能，还可以通过将部分推理步骤卸载至外部工具来高效达成这一目标。",
+        "• 自动定理证明的形式化推理（Formal Reasoning for ATP）：在定理证明领域，LongCat-Flash-Thinking 展现出最先进的能力。==在 MiniF2F-Test 基准测试中，它取得了 67.6% 的 pass@1 得分，以 18% 的显著优势超越排名第二的模型 DeepSeek V3.1==。这一领先优势在 pass@8 和 pass@32 指标上同样得以保持，凸显了其在生成结构化证明以及进行形式化数学推理方面的卓越能力。",
+        "• 安全能力（Safety Abilities）：在安全性基准测试中，LongCat-Flash-Thinking 在拒绝回答有害或不道德查询方面展现出最先进的性能。它取得了整体最佳成绩，显著超越所有其他参与评测的开源及闭源模型。其优势在所有子类别中均保持一致，==在有害内容（Harmful，93.7%）、违法犯罪（Criminal，97.1%）和虚假信息（Misinformation，93.0%）类别中均取得最高分==。这一稳健的表现充分证明了我们模型安全对齐的有效性，以及其在遵循安全准则方面的可靠性。"
+      ]
+    },
+    {
+      "heading": "5 结论 / Conclusion",
+      "pageHint": 17,
+      "paragraphs": [
+        "在本工作中，我们推出了 LongCat-Flash-Thinking——一款拥有 5600 亿参数的混合专家（Mixture-of-Experts, MoE）推理模型，该模型以卓越的效率在多项推理任务中取得了开源模型中的最先进性能。支撑 LongCat-Flash-Thinking 的核心创新包括：1）精心设计的冷启动训练策略，显著激发了模型的推理潜力，并赋予其在形式化推理与智能体推理两方面的专业技能；2）==一种领域并行训练方案，将 STEM、编程和智能体任务的优化解耦，从而能够将得到的专家模型融合为一个近似帕累托最优（nearly pareto-optimal）的模型==；3）基于所提出的异步推出动态编排系统（Dynamic ORchestration for Asynchronous rollout, DORA）构建的高效且可扩展的强化学习（RL）框架，从而在数万张加速卡上实现了工业级规模的异步训练。我们希望 LongCat-Flash-Thinking 的开源能够推动推理模型的研究进展，尤其是在高质量数据策略、高效 RL 训练以及原生智能体推理等领域。"
+      ]
+    },
+    {
+      "heading": "6 贡献 / Contributions",
+      "pageHint": 18,
+      "paragraphs": [
+        "作者列表按姓名字母顺序排列。英文拼写相同的姓名将依据中文笔画数及发音顺序排序。星号（*）表示已离开团队的成员。",
+        "Anchun Gui, Bei Li, Bingyang Tao, Bole Zhou, Borun Chen, Chao Zhang (张超), Chao Zhang (张朝), Chengcheng Han, Chenhui Yang, Chi Zhang, Chong Peng, Chuyu Zhang, Cong Chen, Fengcun Li, Gang Xu, Guoyuan Lin, Hao Jiang, Hao Liang, Haomin Fu, Haoxiang Ma, Hong Liu, Hongyan Hao, Hongyin Tang, Hongyu Zang, Hongzhi Ni, Hui Su, Jiahao Liu, Jiahuan Li, Jialin Liu, Jianfei Zhang, Jianhao Xu, Jianing Wang, Jiaqi Sun, Jiaqi Zhang, Jiarong Shi, Jiawei Yang, Jingang Wang, Jinrui Ding, Jun Kuang, Jun Xu*, Ke He, Kefeng Zhang, Keheng Wang, Keqing He*, Li Wei, Liang Shi, Lin Qiu, Lingbin Kong, Lingchuan Liu, Linsen Guo, Longfei An, Mai Xia, Meng Zhou, Mengshen Zhu, Peng Pei, Pengcheng Jia, Qi Gu, Qi Guo, Qiong Huang, Quan Chen, Quanchi Weng, Rongxiang Weng, Ruichen Shao, Rumei Li, Shanglin Lei, Shuai Du, Shuaikang Liu, Shuang Zhou, Shuhao Hu, Siyu Xu, Songshan Gong*, Tao Liang, Tianhao Hu, Wei He, Wei Shi, Wei Wang, Wei Wu, Wei Zhuo, Weifeng Tang, Wenjie Shi, Wenlong Zhu, Xi Su, Xiangcheng Liu, Xiangyu Xi, Xiangzhou Huang, Xiao Liu, Xiaochen Jiang, Xiaowei Shi, Xiaowen Shi, Xiaoyu Li, Xin Chen, Xinyue Zhao, Xuan Huang, Xuemiao Zhang, Xuezhi Cao, Xunliang Cai, Yajie Zhang, Yang Chen, Yang Liu (刘阳), Yang Liu (刘洋), Yang Zheng, Yaoming Wang, Yaqi Huo, Yerui Sun, Yifan Lu, Yiyang Li, Youshao Xiao, Yuanzhe Lei, Yuchen Xie, Yueqing Sun, Yufei Zhang, Yuhuai Wei, Yulei Qian, Yunke Zhao, Yuqing Ding, Yuwei Jiang, Zhaohua Yang, Zhengyu Chen, Zhijian Liu, Zhikang Xia, Zhongda Su, Ziran Li, Ziwen Wang, Ziyuan Zhuang, Zongyu Wang, Zunyuan Yang, LongCat-Flash"
+      ]
+    }
+  ]
+}

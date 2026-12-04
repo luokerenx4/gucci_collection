@@ -1,0 +1,202 @@
+{
+  "id": "2610.20786",
+  "titleZh": "EvolvingBrain：面向开放世界多模态智能体自我进化的自适应技能系统",
+  "takeaways": [
+    "从模型自身成败轨迹提炼==程序/问题模式==，构建「领域-规划-动作/陷阱」三层技能架构。",
+    "用==结构化抽象记忆==浓缩长程历史，在执行期按当前状态门控检索并融合适配粒度的技能。",
+    "三底座在 VAB-Minecraft 与 DiscoveryWorld 成功率平均提升 ==11.64== 与 ==8.44== 个百分点。"
+  ],
+  "bodyPages": 9,
+  "fullText": true,
+  "sections": [
+    {
+      "heading": "论文标题与作者信息 / Title & Authors",
+      "pageHint": 1,
+      "paragraphs": [
+        "EvolvingBrain：面向开放世界多模态智能体自我演化的自适应技能系统（EvolvingBrain: An Adaptive Skill System for Multi-modal Agents Self-Evolution in Open Worlds）",
+        "作者：Runxuan Liu^{1,*}，Jingqi Shi^{1,*}，Baoxin Wang^{2†}，Honghong Zhao^{2}，Haoyuan Xu^{1}，Yueqing Sun^{3}，Jiafeng Liang^{1}，Tao He^{1}，Dayong Wu^{2}，Qi Gu^{3†}，Shijin Wang^{2}，Ming Liu^{1,4†}，Bing Qin^{1,4}",
+        "单位：1 哈尔滨工业大学（Harbin Institute of Technology）；2 科大讯飞（iFLYTEK）；3 美团（Meituan）；4 鹏城实验室（Pengcheng Laboratory）\\n注：* 共同第一作者；† 通讯作者；联系邮箱：{rxliu,mliu}@ir.hit.edu.cn，bxwang2@iflytek.com，guqi03@meituan.com"
+      ]
+    },
+    {
+      "heading": "摘要 / Abstract",
+      "pageHint": 1,
+      "paragraphs": [
+        "多模态智能体在与开放世界的交互中已取得显著进展，然而其自我演化的能力仍然有限。监督微调能够实现行为模仿，却无法主动组织经验；基于结果的强化学习虽能促进探索，却未能充分利用中间轨迹信息。为此，我们提出了 ==EvolvingBrain，它将自适应技能系统作为智能体自我演化的“大脑”==，包含以下两个组件。分层技能自我演化（Stratified Skill Self-Evolution）：从模型专属轨迹中提取过程性模式（Procedural Patterns）和问题性模式（Problematic Patterns），通过生成技能来总结经验，并在与开放世界的多次交互中持续演化，最终形成由 Domain、Plan 以及 Action/Trap Skills 构成的==分层技能架构（Stratified Skill Architecture）==，从而为智能体提供多粒度知识库及全新的演化方法。状态感知自适应执行（State-Aware Adaptive Execution）：将长程交互汇总为结构化抽象记忆（Structured Abstractive Memory），并以此引导状态感知技能融合策略（State-Aware Skill Fusion Strategy），使智能体能够根据当前状态利用知识。在 VAB-Minecraft 和 DiscoveryWorld 上的实验表明，EvolvingBrain 提升了开放世界任务的成功率，并展现出良好的泛化能力。我们的代码已包含在补充材料中，并将在终稿（camera-ready）版本中公开发布。"
+      ]
+    },
+    {
+      "heading": "1 引言 / 1 Introduction",
+      "pageHint": 1,
+      "paragraphs": [
+        "多模态智能体在与开放世界的交互中已取得实质性进展。它们能够将自然语言指令转化为动作、规划长程行为，并复用过往经验中的过程性知识（Lifshitz et al., 2023; Wang et al., 2024a; Park et al., 2025; Zhang et al., 2026）。",
+        "然而，智能体从交互经验中实现自我演化的能力依然有限。监督微调能够教会智能体模仿示范行为，却无法使其主动组织并巩固经验（Zeng et al., 2024）。由结果奖励驱动的强化学习虽可提升智能体的探索能力，但往往==未能充分利用交互轨迹中所蕴含的丰富中间信息==（Uesato et al., 2022; Choudhury, 2025）。",
+        "自适应技能系统为智能体的自我演化提供了另一种思路：它能够主动将中间轨迹信息组织为可复用的知识，并通过持续交互不断精炼这些知识。然而，现有的基于技能的方法主要将成功轨迹提炼为过程性指导（Che et al., 2026），仍有==三个关键问题悬而未决：如何同时从成功与失败轨迹中学习、如何通过环境反馈验证并演化所提取的知识，以及如何根据当前状态在不同粒度上组织与检索知识==。这些局限性促使我们提出了 EvolvingBrain。",
+        "如图 1 所示，人类通过审视局部操作步骤与失败模式、测试可能的调整方案，并将反复出现的经验抽象为可复用的知识来实现自我提升（Kolb, 1984）。受这一过程启发，我们提出了 EvolvingBrain，将自适应技能系统作为智能体自我演化的“大脑”。EvolvingBrain 由两个组件构成：构建并演化多粒度知识库的 Stratified Skill Self-Evolution，以及根据当前状态利用该知识的 State-Aware Adaptive Execution。",
+        "Stratified Skill Self-Evolution 从模型专属的成功与失败轨迹中提取 Procedural Patterns 和 Problematic Patterns。其中，Procedural Patterns 捕获可复用的操作流程，而 Problematic Patterns 则刻画应当规避或解决的行为与障碍。这些模式被进一步总结为用于任务级规划的 Plan Skills、用于细粒度多模态操作的 Action Skills，以及用于问题识别、规避与恢复的 Trap Skills。这些技能在与开放世界的多次交互中得到应用与演化，同时跨任务的共享知识会被进一步抽象为粗粒度的 Domain Skills。它们共同构成了一个 ==Stratified Skill Architecture，为智能体提供了多粒度知识库及相应的演化途径==。",
+        "图 1：受人类经验学习的启发，EvolvingBrain 从开放世界交互中提取、演化、组织并自适应地利用知识。",
+        "在 State-Aware Adaptive Execution 阶段，长程交互历史被汇总为 Structured Abstractive Memory，用于记录已确认的进展、当前障碍以及无效尝试。在这一记忆的引导下，==State-Aware Skill Fusion Strategy 根据当前状态检索并整合相关技能==，使智能体能够在恰当的粒度层面上运用知识。",
+        "我们在 VAB-Minecraft（Liu et al., 2025）和 DiscoveryWorld（Jansen et al., 2024）上使用三个多模态基座模型对 EvolvingBrain 进行了评估。==在三个基座模型上取平均，EvolvingBrain 相较于直接智能体（direct agents）分别将成功率提升了 11.64 和 8.44 个百分点==。所习得的技能还能迁移至保留的（held-out）DiscoveryWorld 领域。进一步的分析揭示了过程性知识与问题性知识的互补贡献、基座模型能力与技能粒度之间的关系，以及反馈驱动技能演化的有效性。",
+        "我们的主要贡献如下：\n• 我们提出了 EvolvingBrain，一种使多模态智能体能够从自身开放世界交互中主动组织、演化并复用知识的自适应技能系统。\n• 我们引入了用于构建和演化多粒度技能架构的 Stratified Skill Self-Evolution，以及用于根据当前交互状态检索并整合知识的 State-Aware Adaptive Execution。\n• 我们在 VAB-Minecraft 和 DiscoveryWorld 上跨三个基座模型系统性地评估了 EvolvingBrain，证明了一致的性能提升、技能粒度自适应能力以及向未知领域的泛化能力。"
+      ]
+    },
+    {
+      "heading": "2 方法：2.1 问题定义与方法概览 / 2 Methods: 2.1 Problem Formulation and Method Overview",
+      "pageHint": 2,
+      "paragraphs": [
+        "给定一个参数冻结的多模态智能体 $M$ 与一个开放世界环境 $E$，智能体在朝向任务目标 $g$ 推进的每一步 $t$ 中观测到 $o_t$、执行动作 $a_t$，并接收环境反馈 $f_t$。由此产生的轨迹表示为：\n$$\n\\tau = \\left( g, \\{ o_t, a_t, f_t \\}_{t=1}^T, y \\right), \\quad (1)\n$$\n其中 $y \\in \\{0, 1\\}$，$y = 1$ 表示成功完成任务，$y = 0$ 表示失败。",
+        "==在不更新模型参数的情况下，EvolvingBrain 将交互经验累积到一个持久化、模型专属的外部 Skill Brain 中==：\n$$\nB_M^{(k)} = \\left( S_D^{(k)}, S_P^{(k)}, S_A^{(k)}, S_T^{(k)}, G^{(k)} \\right), \\quad (2)\n$$\n其中 $S_D$、$S_P$、$S_A$ 和 $S_T$ 分别表示 Domain、Plan、Action 和 Trap 技能集合，",
+        "图 2：EvolvingBrain 总体概览。（a）分层技能自演化（Stratified Skill Self-Evolution）；（b）状态感知自适应执行（State-Aware Adaptive Execution）。",
+        "……而 $G$ 用于组织它们之间的关系。其中，$k \\in \\{0, \\dots, K\\}$ 表示自演化轮次的索引。通过迭代自演化，EvolvingBrain ==将初始技能大脑（Skill Brain）$B_M^{(0)}$ 转化为 $B_M^{(K)}$==，从而使智能体能够提升任务完成率并减少低效行为。",
+        "如图 2 所示，EvolvingBrain 包含两个组件。在==分层技能自演化（Stratified Skill Self-Evolution）==阶段，系统从特定模型的成功轨迹和失败轨迹中提取过程性模式（Procedural Patterns）与问题性模式（Problematic Patterns），通过与开放世界的反复交互来演化技能，并将其组织为包含领域（Domain）、规划（Plan）、动作（Action）和陷阱（Trap）技能的多粒度架构。在==状态感知自适应执行（State-Aware Adaptive Execution）==阶段，演化后的技能架构保持冻结，同时由结构化抽象记忆（Structured Abstractive Memory）对长程交互进行摘要，并根据当前状态指导相关技能的动态检索与融合。"
+      ]
+    },
+    {
+      "heading": "2.2.1 面向特定模型的初始轨迹收集 / Model-Specific Initial Trajectory Collection",
+      "pageHint": 3,
+      "paragraphs": [
+        "在技能演化之前，每个处于冻结状态的目标模型 $M$ 独立与环境 $E$ 交互并收集初始轨迹集合 $T_M^{(0)}$，其中每条轨迹遵循式（1），$(0)$ 表示技能演化前的收集阶段。成功轨迹与失败轨迹均会被保留。",
+        "面向 $M$ 的技能构建仅使用 $T_M^{(0)}$ 以及随后由同一模型生成的轨迹，==不共享预定义的轨迹池或技能库==。因此，所生成的技能能够反映该模型自身的能力边界、失败分布以及在开放世界中所遇到的问题。"
+      ]
+    },
+    {
+      "heading": "2.2.2 过程性模式与问题性模式 / Procedural and Problematic Patterns",
+      "pageHint": 3,
+      "paragraphs": [
+        "我们并非直接从成功轨迹和失败轨迹中学习技能，而是通过定义两种互补的轨迹知识类型，明确规定应当学习的内容：",
+        "• 过程性模式（Procedural patterns）：在特定任务上下文和环境条件下，能够推进任务目标的可复用规律。",
+        "• 问题性模式（Problematic patterns）：可能导致无效动作、冗余步骤、目标偏离或任务失败的相关条件与行为，连同关于触发条件、错误行为、后果、对应交互步骤及解决证据的结构化记录。特别是对于多模态问题性模式，==系统会检查相关轮次的图像，以验证并记录其跨模态成因==。",
+        "成功与失败是轨迹层面的结果，而过程性模式与问题性模式则是轨迹片段的属性。因此，任一轨迹类型中都可能同时包含这两种模式，如表 1 所总结。",
+        "表 1：轨迹类型与模式类型之间的关系。\\n| 轨迹类型 | 过程性模式（Procedural Pattern） | 问题性模式（Problematic Pattern） |\\n| --- | --- | --- |\\n| 成功轨迹（Success Trajectory） | 提取能够有效推进任务的逐步指导，形成可复用的经验脚手架。 | 识别成功轨迹中仍可能出现的无效、冗余或高风险步骤，使智能体学会绕开陷阱。 |\\n| 失败轨迹（Failure Trajectory） | 总结问题性模式以精炼过程性模式，从而减少弯路与重复犯错。 | 提取导致失败或使恢复变得困难的条件与行为，使智能体能够识别陷阱并在陷入后完成恢复。 |",
+        "由问题性模式衍生出的 Trap Skills 可以进一步整合为更高层级的技能，这代表着将问题性模式转化为过程性模式。EvolvingBrain 还融入了专门的多模态机制，详见以下各小节。"
+      ]
+    },
+    {
+      "heading": "2.2.3 构建陷阱技能 / Constructing Trap Skill",
+      "pageHint": 4,
+      "paragraphs": [
+        "自演化机制。首先，EvolvingBrain 从轨迹中提取问题性模式。对于每个选定的模式或模式集合，EvolvingBrain 通过一个两阶段流程搜索现有的 Trap Skills：==先查询包含每项技能的摘要、问题描述、根本原因和影响的紧凑索引，筛选出最多三个候选技能，再加载其完整内容进行严格语义验证==。",
+        "仅当某项技能的问题机制、根本原因和修复步骤与所有选定模式（在适用时包括其多模态成因）完全匹配时，才会复用该技能。否则，系统将创建一个新的 Trap Skill，其中包含适用条件、问题诊断、执行步骤、需避免的动作、回退策略以及成功标准。Trap Skill 的模式定义（schema）和生成提示词分别在图 10 和图 13 中给出。",
+        "随后，模型利用累积的 Trap Skills 从初始状态重新尝试该任务。持续存在的问题会触发技能修订，而新暴露出的问题则会启动新一轮迭代。失败轨迹与成功轨迹共享这一机制，但在具体实现上有所不同，下文将分别予以介绍。",
+        "失败轨迹的处理。EvolvingBrain 首先筛选出失败轨迹：$T_{M,-}^{(0)} = \\\\{ \\\\tau_{M,i}^{(0)} \\\\in T_M^{(0)} \\\\mid y_{M,i} = 0 \\\\}$ （3）。",
+        "失败恢复聚焦于直接阻碍任务进展的根因模式（root-cause patterns）。当存在多个独立的根本原因时，EvolvingBrain 会选择==最小充分修复集合（minimum sufficient repair set）==，并迭代修订相应的 Trap Skills，直到任务成功、重试预算耗尽或不再存在可操作的根本原因为止。",
+        "首次成功的重试将被保留为恢复轨迹（recovered trajectory）。所有恢复轨迹构成集合 $T_{M,\\\\text{rec}}$，并与初始成功轨迹合并：$T_{M,\\\\text{succ}} = T_{M,+}^{(0)} \\\\cup T_{M,\\\\text{rec}}$ （4）。",
+        "成功轨迹的处理。任务成功并不意味着执行过程具有高质量。因此，EvolvingBrain 会检查 $T_{M,\\\\text{succ}}$ 中的无效动作、重复尝试以及错误步骤。",
+        "EvolvingBrain 会处理所有问题性模式，而不仅仅是根本原因。这些模式按其出现的先后顺序依次处理。每次重试都会使用与当前及此前已处理模式相关的 Trap Skills，包括在失败恢复阶段所获得的技能。",
+        "在所有已知问题均处理完毕后，EvolvingBrain 会对最新轨迹进行审计，检查任务是否成功、是否出现已知问题复发以及是否产生新问题。任何未解决的问题或新问题都会被送回迭代流程。==仅当任务成功、无已知问题复发且未检测到新问题时，该轨迹才会被接纳==。",
+        "被接纳的轨迹构成 $T_{M,\\\\text{HQ}}$，而累积得到的 Trap Skills 构成 $S_T$。"
+      ]
+    },
+    {
+      "heading": "2.2.4 构建规划技能与动作技能 / Constructing Plan and Action Skills",
+      "pageHint": 4,
+      "paragraphs": [
+        "以 $T_{M,\\\\text{HQ}}$ 为输入，EvolvingBrain 将过程性模式提炼为两个层级的技能：==Plan Skills 描述整体任务流程，而 Action Skills 描述实现局部子目标的具体流程==。",
+        "针对每条轨迹，EvolvingBrain 首先生成一个候选 Plan Skill，其中包含任务目标、适用条件、前置条件以及端到端执行步骤。",
+        "该候选技能将基于任务目标与当前的 Plan Skill 库进行比对。如果已有匹配技能已经覆盖了候选技能的信息，则直接复用；如果候选技能提供了新的前置条件、步骤顺序或更可靠的流程，则对该匹配技能进行更新；否则，创建一个新的 Plan Skill。Plan Skill 的模式定义（schema）和生成提示词分别在图 8 和图 11 中给出。",
+        "随后，EvolvingBrain 将轨迹划分为有序且连续的片段，每个片段均表示一次局部状态转移——从可观测的初始状态出发，经过面向局部目标的动作，最终到达可验证的终止状态。==其中，仅保留包含可复用过程性知识的片段==。",
+        "这些片段的动作序列与多模态观测被用于构建行动技能（Action Skills），其中明确规定了局部目标、适用条件、动作步骤、视觉线索、停止条件以及成功标准。仅当参考图像能够提供有用的视觉证据时，才予以保留。Action Skill 的结构模式（schema）与生成提示词分别在图 9 和图 12 中给出。",
+        "每个候选 Action Skill 都会与 Action Skill 库进行全局比对，并根据库中是否已存在匹配技能以及该候选技能是否提供了新信息，来决定是复用、更新还是新建技能。",
+        "对所有高质量轨迹完成上述处理后，即可生成规划技能（Plan Skill）集合 $S_P$ 与 Action Skill 集合 $S_A$；二者之间的结构关系将在分层技能架构（Stratified Skill Architecture）的构建过程中加以确立。"
+      ]
+    },
+    {
+      "heading": "2.2.5 构建领域技能与分层技能架构 / Constructing Domain Skills and the Stratified Skill Architecture",
+      "pageHint": 5,
+      "paragraphs": [
+        "在获得 Plan Skills、Action Skills 与陷阱技能（Trap Skills）之后，EvolvingBrain 进一步从中提炼领域技能（Domain Skills）。",
+        "系统从上述三类技能中提取候选的领域级原则。其中，Plan Skills 提供任务前置条件、子目标组织方式以及整体决策流程；Action Skills 补充局部状态转移与效果验证；而 Trap Skills 则提供常见问题、执行约束以及恢复策略。",
+        "语义等价的候选项会被合并，同时去除与具体实例相关的信息。最终生成的 Domain Skills 构成集合 $S_D$。",
+        "Domain Skill 的结构模式与合成提示词分别在图 7 和图 14 中给出。",
+        "随后，EvolvingBrain 将这四类技能组织成分层技能架构（Stratified Skill Architecture）。每个 Domain Skill 与其所属领域内的多个 Plan Skills 相连，形成一对多关系；而一个 Plan Skill 则既连接至实现其局部子目标的 Action Skills，也连接至从其关联轨迹中学到或复用的 Trap Skills，这两类关系均为多对多关系。",
+        "Action Skills 与 Trap Skills 作为原子技能存储在全局技能库中。因此，一个 Plan Skill 可以组合多个原子技能，而==同一原子技能也可被多个 Plan Skills 复用，从而提升了技能的泛化能力==。",
+        "由此，EvolvingBrain 形成了由 Action / Trap Skills、Plan Skills 与 Domain Skills 构成的三层技能架构，==其粒度自底向上逐级递增==。该架构为后续流程奠定了结构基础。"
+      ]
+    },
+    {
+      "heading": "2.3.1 结构化抽象记忆 / Structured Abstractive Memory",
+      "pageHint": 5,
+      "paragraphs": [
+        "开放世界中的长程交互会产生海量历史信息，早期的错误反馈与关键信息极易被冗余上下文淹没。为解决这一问题，EvolvingBrain ==为每项任务独立维护一个持久化的结构化抽象记忆（Structured Abstractive Memory），记为 $M_t$==。系统并非直接保存完整的交互历史，而是将过往交互抽象为结构化信息。",
+        "该记忆结构包含任务相关状态、已确认进展、未解决反馈、无效尝试、当前阻塞点、生效约束、已证伪假设以及重试条件。",
+        "记忆在每项任务开始时初始化为空，并在每一轮交互的技能检索之前进行更新。每次更新以任务目标、前一轮记忆、待执行动作以及最新环境反馈作为输入，同时以 Domain Skill 作为领域级引导。记忆通过 `add`（新增）、`update`（更新）、`resolve`（解决）、`supersede`（替代）或 `no-op`（无操作）五种操作进行维护，且==每条记忆项均以相应的环境证据为依据==。结构化记忆的更新提示词在图 15 中给出。",
+        "该记忆仅保留文本信息，而当前图像则直接传递至下游阶段。在固定的 token 预算下，EvolvingBrain 会构建紧凑的阶段特定记忆视图，用于状态感知的技能检索与融合。"
+      ]
+    },
+    {
+      "heading": "2.3.2 状态感知技能融合策略 / State-Aware Skill Fusion Strategy",
+      "pageHint": 5,
+      "paragraphs": [
+        "冻结的技能大脑（Skill Brain）虽然提供了可复用的知识，但未必与智能体当前的状态相匹配。为解决这一问题，EvolvingBrain 会==动态融合相关技能、结构化抽象记忆以及当前多模态观测，生成临时性的主动引导（Active Guidance）==。Active Guidance 仅包含当前阶段所需的执行引导；它不会写回 Skill Brain，并可随着状态的变化而复用、更新或清除。",
+        "表 2：在 VAB-Minecraft 和 DiscoveryWorld 上的主要实验结果（三次运行的平均值）。",
+        "| 基础模型（Backbone） | 方法（Method） | VAB-Minecraft 成功率 (%) | VAB-Minecraft 平均得分 | DiscoveryWorld 成功率 (%) | DiscoveryWorld 平均得分 |\n| :--- | :--- | :---: | :---: | :---: | :---: |\n| Qwen3.8-27B | Direct | 57.67 | 0.6561 | 50.00 | 0.7510 |\n| Qwen3.8-27B | MMSkills | 69.84 | 0.7580 | – | – |\n| Qwen3.8-27B | EvolvingBrain | 73.02 | 0.8071 | 58.02 | 0.7910 |\n| Kimi-K3 | Direct | 69.84 | 0.7756 | 63.58 | 0.8160 |\n| Kimi-K3 | MMSkills | 70.37 | 0.7889 | – | – |\n| Kimi-K3 | EvolvingBrain | 79.37 | 0.8518 | 74.07 | 0.9020 |\n| GPT-5.6-Sol | Direct | 68.78 | 0.7869 | 61.72 | 0.8280 |\n| GPT-5.6-Sol | MMSkills | 70.10 | 0.7741 | – | – |\n| GPT-5.6-Sol | EvolvingBrain | 78.83 | 0.8433 | 68.52 | 0.8840 |",
+        "在每一轮交互中，我们提示大语言模型（LLM）根据当前观测与记忆来判断是否需要技能引导。`none` 表示无需引导，`reuse` 表示保留现有的 Active Guidance，`retrieve` 则表示存在新的知识缺口。当选择 `retrieve` 时，系统会进一步判断需要 Plan Skills、Action Skills 还是 Trap Skills。==仅当存在明确的失败或缺乏进展的证据时，才会检索 Trap Skills==。对应的状态感知门控提示词在图 16 中给出。",
+        "Plan Skills 按相关章节的粒度进行检索。对于 Action Skills 与 Trap Skills，EvolvingBrain 首先搜索当前 Plan Skills 的图邻域；若覆盖不足，再扩展至全局原子技能库。相关提示词见图 17。检索到的知识会根据当前状态进行融合，而非直接拼接，相关提示词见图 18。",
+        "这种分层技能表征与自适应检索机制能够==根据不同规模模型的参数量级，提供相应合适粒度的技能==，从而提升其在长程任务执行中的有效性。"
+      ]
+    },
+    {
+      "heading": "3.1 实验设置 / Experimental Setup",
+      "pageHint": 6,
+      "paragraphs": [
+        "**基准测试（Benchmarks）。** 我们在 VAB-Minecraft 和 DiscoveryWorld 两个基准上对 EvolvingBrain 进行评估，二者均为需要长程多模态交互的开放世界基准。对于 VAB-Minecraft，我们遵循其官方划分；对于 DiscoveryWorld，我们自行构建了训练集、测试集以及域外（out-of-domain）划分。我们报告任务成功率（Success rate）与进度得分（Progress score）。具体细节见附录 A。",
+        "**基线方法（Baselines）。** 我们将该方法与基于 Qwen3.8-27B (xhigh)、Kimi-K3 (xhigh) 以及 GPT-5.6-Sol (high) 的直接智能体（direct agents）进行对比，这些模型跨越了不同的参数规模。它们采用相同的交互接口与交互预算，但不配备外部技能库。此外，我们还在 VAB-Minecraft 上与 MMSkills 进行了对比；而在 DiscoveryWorld 上省略了该对比，因为其公开实现并未提供完整的流程。具体细节见附录 B。"
+      ]
+    },
+    {
+      "heading": "3.2 总体性能 / Overall Performance",
+      "pageHint": 6,
+      "paragraphs": [
+        "与直接智能体相比，EvolvingBrain ==在 VAB-Minecraft 上将成功率平均提升了 11.64 个百分点，在 DiscoveryWorld 上平均提升了 8.44 个百分点==，相应的平均得分分别提升了 0.0945 和 0.0607。在 VAB-Minecraft 上，EvolvingBrain 的成功率也比 MMSkills 高出 6.97 个百分点，平均得分高出 0.0604。==基于 Kimi-K3 的 EvolvingBrain 取得了最佳的整体性能，在 VAB-Minecraft 上达到 79.37% 的成功率，在 DiscoveryWorld 上达到 74.07%==。",
+        "对 VAB-Minecraft 的实验结果作进一步分析，可以发现一个值得注意的现象：MMSkills 在 Qwen3.8-27B 上将成功率提升了 12.17 个百分点，但在 Kimi-K3 和 GPT-5.6-Sol 上却仅分别提升了 0.53 和 1.32 个百分点；相比之下，==EvolvingBrain 在这两个更强的基础模型上仍分别保持了 9.53 和 10.05 个百分点的提升==。这些结果表明，MMSkills 从成功轨迹中所学习到的规划技能……",
+        "随着骨干模型（backbone）能力的提升，其互补性逐渐减弱。相比之下，==EvolvingBrain 提供了超越高层规划的额外知识==，我们将在后续的消融实验中进一步探究这一优势的来源。",
+        "图 3：技能组件的消融实验结果。"
+      ]
+    },
+    {
+      "heading": "3.3 消融实验 / Ablation Studies",
+      "pageHint": 7,
+      "paragraphs": [
+        "技能组件的贡献。我们将 EvolvingBrain 与一个禁用 Trap Skill 但保留 Domain、Plan 和 Action Skills 的变体进行对比，该变体采用相同的自适应检索机制。",
+        "如图 3 所示，即使是不包含 Trap Skills 的变体，相比直接推理的骨干模型也已经带来了显著提升。==恢复 Trap Skill 检索后，在 VAB-Minecraft 和 DiscoveryWorld 上的平均成功率分别进一步提升了 3.49 和 3.37 个百分点==，同时得分也分别提高了 0.0253 和 0.0243。这些一致的提升验证了 EvolvingBrain 中各技能组件的有效性。",
+        "能力与粒度的对齐。我们探究合适的过程性技能（procedural-skill）粒度是否取决于骨干模型的能力。在粗粒度过程检索下，智能体仅接收 Domain Skills，而不向下细化至更低层级的过程性技能；在细粒度过程检索下，智能体则被要求检索更低层级的 Plan、Action 和 Trap Skills。",
+        "图 4 揭示了一个清晰的规律。对于 Qwen3.8-27B，将检索限制为粗粒度过程性技能会导致在 VAB-Minecraft 和 DiscoveryWorld 上的成功率分别下降 6.64 和 4.32 个百分点；相反，强制 Kimi-K3 使用细粒度过程性技能则会造成 5.19 和 5.55 个百分点的性能损失。自适应检索在两个基准和各项指标上均取得了最佳表现。这些结果表明，==更详尽的技能细节并非普遍有益：能力较弱的骨干模型受益于显式的低层指导，而更强的骨干模型则能更好地利用紧凑的高层抽象==。",
+        "图 4：固定粒度检索相对于自适应检索的成功率损失（越低越好）。",
+        "自进化机制的作用。我们通过将最大进化迭代次数从三次减少到一次来评估自进化机制。单次迭代设置在构建技能后不再进行后续优化（即一次性构建），其余所有组件均保持不变。",
+        "如图 5(a)–(b) 所示，允许最多三次进化迭代能够稳定地提升每一个骨干模型的表现。==在所有骨干模型上取平均，VAB-Minecraft 和 DiscoveryWorld 上的成功率分别提升了 3.89 和 3.60 个百分点==，对应的得分增益分别为 0.0309 和 0.0320。这些结果表明，基于反馈的迭代优化使进化后的技能库显著优于一次性构建。",
+        "图 5：自进化增益与域外泛化表现。"
+      ]
+    },
+    {
+      "heading": "3.4 域外泛化 / Out-of-Domain Generalization",
+      "pageHint": 8,
+      "paragraphs": [
+        "我们仅基于 DiscoveryWorld 的六个训练主题构建技能库，并在不做任何修改的情况下，直接在两个留出（held-out）主题的全部 30 个任务上进行评估。整个技能构建与进化过程中均未使用任何域外轨迹。",
+        "如图 5(c)–(d) 所示，EvolvingBrain 在未见过的领域上同样在所有骨干模型上取得了一致的性能提升。它分别为 Qwen3.8-27B、Kimi-K3 和 GPT-5.6-Sol 带来了 10.00、11.11 和 10.00 个百分点的成功率增长，==平均成功率增益达到 10.37 个百分点，进度得分提升 0.0688==。此外，EvolvingBrain 从域内到域外的平均成功率衰减小于直接推理的智能体（12.42 个百分点对比 14.36 个百分点）。这些结果表明，所学得的技能能够有效迁移至其构建领域之外的场景。完整的数值结果见附录 D.1–D.4。"
+      ]
+    },
+    {
+      "heading": "4 相关工作 / Related Work",
+      "pageHint": 8,
+      "paragraphs": [
+        "开放世界智能体。开放世界智能体通常从示范数据、外部知识、世界模型、规划与记忆中进行学习（Baker et al., 2022; Lifshitz et al., 2023; Yang et al., 2024; Li et al., 2025; Fan et al., 2022; Hafner et al., 2023; Yuan et al., 2023; Wang et al., 2024a; Park et al., 2025）。与之不同，==EvolvingBrain 无需更新模型参数，即可将冻结的多模态智能体自身的交互经验转化为持久化技能==。",
+        "基于经验的技能进化。智能体可以从交互过程中提炼反思、操作手册、工作流和技能（Shinn et al., 2023; Zhao et al., 2024; Chen et al., 2024; Wang et al., 2024b, 2023; Zheng et al., 2025; Xia et al., 2026; Yan et al., 2026; Yang et al., 2026）。MMSkills 使用公开轨迹，而 MMG2Skill 则从外部指南起步（Zhang et al., 2026; Che et al., 2026）。EvolvingBrain 基于目标智能体自身的交互轨迹构建模型专属的 Skill Brain：==它从成功和失败的交互中同时提取 Procedural Patterns 与 Problematic Patterns，通过环境重试来验证 Trap Skills，并将其进一步提炼为 Domain、Plan 和 Action Skills==。",
+        "层级化与状态感知的技能。分层强化学习（Hierarchical RL）启发了时间抽象的设计（Sutton et al., 1999; Dietterich, 2000）；近期系统进一步探索了技能结构、多粒度检索与显式执行状态（Xia et al., 2026; Pu et al., 2026; Hao et al., 2026; Miao et al., 2026; Badhe et al., 2026）。EvolvingBrain 对 Domain、Plan、Action 和 Trap Skills 进行了结构化组织，并利用 Structured Abstractive Memory 追踪任务进展与阻塞点，从而==实现状态感知检索，仅融合当前状态所需的技能==。"
+      ]
+    },
+    {
+      "heading": "5 结论 / Conclusion",
+      "pageHint": 8,
+      "paragraphs": [
+        "EvolvingBrain 通过将成功与失败的交互经验提炼为层级化、模型专属的 Skill Brain，并根据执行状态检索指导信息，使多模态智能体得以实现自我进化。==在三种不同的骨干模型上，它均在 VAB-Minecraft 和 DiscoveryWorld 上取得了一致的性能提升，并能够有效泛化至留出领域==。"
+      ]
+    },
+    {
+      "heading": "局限性 / Limitations",
+      "pageHint": 9,
+      "paragraphs": [
+        "未来的工作将在更广泛的真实世界场景中评估 EvolvingBrain，并进一步提升在线技能进化的效率。"
+      ]
+    }
+  ]
+}

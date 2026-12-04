@@ -1,0 +1,182 @@
+{
+  "id": "2312.02554",
+  "titleZh": "ULMA：融合人类示范与逐点偏好的统一语言模型对齐方法",
+  "takeaways": [
+    "提出 ==Point-wise DPO==，直接处理二元与连续单条偏好评分，支持成对方法不适用的 ==red-team== 数据。",
+    "揭示正负样本梯度解耦规律，提出 ==ULMA==：正样本用无正则 SFT、负样本用 KL 正则，实现单步联合对齐。",
+    "Vicuna-7B 实验全面领先基线，==Golden HH 无害胜平率达 0.99==、==QA-feedback 有用率 0.79== 且困惑度最低。"
+  ],
+  "bodyPages": 9,
+  "fullText": true,
+  "sections": [
+    {
+      "heading": "论文标题与作者信息 / Title & Authors",
+      "pageHint": 1,
+      "paragraphs": [
+        "ULMA：基于人类示范与逐点偏好的统一语言模型对齐（ULMA: Unified Language Model Alignment with Human Demonstration and Point-wise Preference）",
+        "作者：Tianchi Cai¹*，Xierui Song¹，Jiyan Jiang²，Fei Teng¹,²，Jinjie Gu¹，Guannan Zhang¹（¹ 蚂蚁集团，中国杭州；² 清华大学，中国北京；邮箱：{tianchi.ctc,songxierui.sxr,jinjie.gujj,zgn138592}@antgroup.com，{jiangjy17,tf20}@mails.tsinghua.edu.cn）"
+      ]
+    },
+    {
+      "heading": "摘要 / Abstract",
+      "pageHint": 1,
+      "paragraphs": [
+        "使语言模型与人类期望（例如有帮助且无害）保持一致，已成为大语言模型面临的一项紧迫挑战。典型的对齐流程通常包含监督微调（supervised fine-tuning）与偏好学习（preference learning）两个阶段。现有的大多数偏好学习方法（如 RLHF 和 DPO）均依赖于成对偏好（pairwise preference）数据，这在人类反馈表现为逐点（point-wise）形式的场景下显得力不从心，容易造成潜在的信息损失并导致次优性能。针对这一缺口，我们提出了 ==Point-wise Direct Preference Optimization（逐点直接偏好优化），一种旨在高效利用逐点反馈的新型偏好学习方法==。我们的工作还揭示了监督微调与逐点偏好学习之间的全新联系，进而提出了 ==Unified Language Model Alignment（ULMA，统一语言模型对齐），这是一种能够将人类示范对齐与逐点偏好对齐融为一体的单步方法==。在包含二元标签或连续标签的逐点偏好数据集上开展的大量实验验证了我们方法的有效性。我们已开源相关代码，并发布了一个包含高质量无害性示范样本的新数据集。"
+      ]
+    },
+    {
+      "heading": "1 引言 / Introduction",
+      "pageHint": 1,
+      "paragraphs": [
+        "近年来，通过自监督学习训练的大语言模型（LLMs）在各类自然语言处理任务中取得了巨大成功（Hoffmann et al., 2022; Chowdhery et al., 2022）。作为训练大语言模型的关键环节，语言模型对齐（Wang et al., 2023; Touvron et al., 2023b）旨在调整通用预训练语言模型的输出，使其符合人类偏好，从而大幅提升大语言模型在诸多下游应用中的表现，例如语言助手（Ouyang et al., 2022）、对话智能体（Thoppilan et al., 2022; Glaese et al., 2022）以及问答系统（Nakano et al., 2021）。",
+        "语言模型对齐通常包含两个步骤：首先是监督微调（SFT）（Radford et al., 2018），即利用高质量示范数据使大语言模型适应目标应用场景；随后是偏好学习，用于使大语言模型与偏好数据对齐，以满足无害性、有帮助性等用户意图。作为一种常见的偏好学习方法，基于人类反馈的强化学习（RLHF）（Christiano et al., 2017）首先拟合一个奖励模型，然后采用强化学习（RL）方法依据学到的奖励模型来优化生成策略。近期提出的直接偏好优化（DPO）（Rafailov et al., 2023）则利用了 RLHF 中策略优化问题的闭式解，从而省去了显式估计奖励模型的步骤，具备训练稳定且计算开销小的优势。",
+        "尽管 DPO 具有诸多优势，但它仅限于成对偏好（pair-wise preference），即需要比较同一提示词下成对回复的优劣。然而，在许多现实场景中，偏好本质上是逐点（point-wise）的，也就是说每个回复自身都带有一个绝对适配度评分（Fan et al., 2019）。例如，在在线问答论坛中，回答是通过投票得分来评价的；为了套用成对方法，现有工作往往将其转换为成对偏好，从而忽略了绝对分数的信息（Lambert et al., 2023; Ethayarajh et al., 2022）。此外，当同一提示词下的多个回复具有相同标签时，成对方法便无法加以利用。一个极端情况是红队测试（red-team）数据集（Ganguli et al., 2022），其中每个提示词仅对应一个回复，根本无法构成比较。因此，==直接将成对方法应用于逐点偏好数据会导致信息损失，甚至无法完成对齐==。",
+        "为填补这一空白，我们在本文中首先提出了 DPO 的逐点变体（point-wise DPO）来进行逐点偏好学习。具体而言，对于二元标签 $z_i \\in \\{0, 1\\}$，我们假设存在一个潜在奖励函数 $r^*$，使得 $z_i$ 服从以概率 $\\sigma(r^*(x_i, y_i))$ 为参数的伯努利分布（Bernoulli distribution）。接着，我们通过最小化负对数似然来用奖励模型 $r_\\phi$ 拟合 $r^*$。与 DPO 类似，根据后续策略最大化步骤的闭式解，$r_\\phi$ 可以被重写为策略的函数。Point-wise DPO 还进一步扩展到了连续标签场景。相较于此前的基于逐点强化学习的方法（Askell et al., 2021），point-wise DPO 更加稳定且计算更加轻量。进一步的分析表明，==正样本与负样本的梯度是相互解耦的，可以视为被自适应权重重新调整过的 SFT 梯度==。",
+        "基于 SFT 与 point-wise DPO 之间的这一联系，我们进一步提出了语言模型对齐的统一框架。通过深入考察正样本与负样本在对齐过程中的不同作用，我们提出了一种混合方法：对质量相对较高的正样本直接采用普通的负对数似然损失，同时对可能存在噪声的负样本引入额外的 KL 正则化项，最终形成统一语言模型对齐（ULMA）。与 point-wise DPO 相比，==ULMA 无需对高质量正样本施加正则化约束，从而能更充分地加以利用==；这为利用示范数据增强偏好数据指明了路径——只需将混合损失直接应用于两类数据集的混合数据即可。借此，ULMA 将示范数据学习与逐点偏好学习统一到了单一训练步骤之中。",
+        "从实验结果来看，我们提出的方法在三个基准测试以及一个新构建的数据集上均超越了 RLHF 和 DPO。结果进一步显示，==随着正样本质量的提升，ULMA 带来的性能增益远大于基线方法==，表明这种混合目标函数形式能够充分挖掘高质量正样本的价值。我们还开展了消融实验，以验证 ULMA 中各个目标函数组件的有效性，并评估了数据质量以及超参数选择的影响。",
+        "我们将本文的贡献总结如下：\n• 针对此前成对偏好学习方法在逐点偏好数据集上的失效问题，我们提出了 point-wise DPO，能够直接从带有二元或连续标签的逐点偏好数据集中进行学习。\n• 梯度分析揭示了 point-wise DPO 与 SFT 之间的内在联系。受二者统一形式的启发，我们提出了 ULMA，作为一种在单一步骤中同时从示范数据集和偏好数据集学习的通用方法。\n• 我们开展了大量实验验证 point-wise DPO 与 ULMA 的有效性，并==开源了一个包含高质量示范样本的新数据集==。"
+      ]
+    },
+    {
+      "heading": "2 相关工作 / Related Work",
+      "pageHint": 2,
+      "paragraphs": [
+        "在本节中，我们回顾此前关于大语言模型对齐的相关研究工作。",
+        "语言模型对齐通常包含两个步骤。首先，通过 SFT 拟合高质量示范数据，使模型适应特定应用场景（Stiennon et al., 2020; Chen et al., 2021）。其次，模型在偏好数据上进一步微调，以与人类期望保持一致。最常见的偏好学习方法是 RLHF（Ziegler et al., 2019; Ouyang et al., 2022; Bai et al., 2022）。在 RLHF 中，首先基于偏好数据集学习一个奖励模型，随后通过 PPO（Schulman et al., 2017）或其变体（Snell et al., 2022; Zhu et al., 2023）等强化学习方法对大语言模型进行微调，以最大化估计奖励。为提高训练稳定性，Christiano et al. (2017) 提出在偏好学习中引入以 SFT 模型为中心的 KL 正则化项。",
+        "尽管 PPO 在偏好学习中行之有效，但人们发现其实现难度大且训练不稳定（Wang et al., 2023）。为解决这些问题，研究者提出了多种改进技术。受一项经验观察的启发，RRHF（Yuan et al., 2023）在偏好学习中引入了零边界排序损失（ranking loss with zero margin），并用基于示范数据集的附加损失项取代了 KL 正则化项。RAFT（Dong et al., 2023）则省去了 PPO 步骤，改用奖励模型从多个生成结果中筛选出最佳输出，并在这些排名靠前的输出上执行 SFT。",
+        "与本文工作最密切相关的文献是 DPO（Rafailov et al., 2023），该方法利用了给定奖励模型下最优策略的闭式解（Peng et al., 2019; Peters and Schaal, 2007），==将奖励建模与策略优化简化为单一步骤，实质上是在偏好数据上求解一个分类任务==。在人类偏好表现为任意长度排序的场景下，也有学者提出了类似的方法（Song et al., 2023）。"
+      ]
+    },
+    {
+      "heading": "3 预备知识 / Preliminaries",
+      "pageHint": 2,
+      "paragraphs": [
+        "在本节中，我们将介绍有关语言模型对齐的背景知识。"
+      ]
+    },
+    {
+      "heading": "3.1 从示范数据中学习 / Learning from Demonstration Data",
+      "pageHint": 3,
+      "paragraphs": [
+        "示范数据集 $D_{\\text{demo}} = \\{(x_i, y_i)\\}$ 是由输入提示 $x_i$ 及其对应的人类撰写回复 $y_i$ 构成的集合；这些回复质量较高，能为输入提供真实标注（ground-truth），但通常成本高昂且难以获取。在语言模型对齐中，预训练大语言模型（LLM）首先会在 $D_{\\text{demo}}$ 上通过监督学习进行微调。",
+        "将参数为 $\\theta$ 的 LLM 记为 $\\pi_\\theta$，它在给定提示 $x$ 时会输出覆盖所有可能回复 $y$ 的概率分布 $\\pi_\\theta(\\cdot | x)$。SFT 旨在通过最小化负对数似然来使 $\\pi_\\theta$ 拟合 $D_{\\text{demo}}$（Wang 等，2023）：\n$$L_{\\text{SFT}}(\\theta) = \\sum_{(x_i, y_i) \\in D_{\\text{demo}}} -\\log \\pi_\\theta(y_i | x_i),$$\n从而得到微调后的模型 $\\pi_{\\text{SFT}}$。由于示范数据直接为给定用户输入提供了真实参考回复，==SFT 能够依据人类指令训练 LLM，使其快速适应特定的目标场景==。",
+        "当存在不理想的示范数据（例如劣质回复）时，研究者提出了遗忘学习（unlearning）方法，以降低模型生成非期望回复的概率（Nguyen 等，2022）。==遗忘学习可视为 SFT 在非偏好示范数据上的对应方法==。"
+      ]
+    },
+    {
+      "heading": "3.2 从偏好数据中学习 / Learning from Preference Data",
+      "pageHint": 3,
+      "paragraphs": [
+        "人类示范数据往往成本高昂且难以收集（Ouyang 等，2022）。为缓解这一问题，研究者通过收集给定提示下多个回复的排序来构建偏好数据集，其中排序可以来自现有评分或人类标注。",
+        "偏好数据集通常由针对同一提示的多个回复之间的偏好反馈构成。具体而言，给定输入 $x_i$，SFT 模型 $\\pi_{\\text{SFT}}$ 从概率分布 $\\pi_{\\text{SFT}}(\\cdot | x_i)$ 中独立采样出多个回复 $y_i^1, y_i^2, \\dots$，随后呈交给人类进行偏好标注。例如，在成对（pair-wise）偏好设定下，标注者需要比较两个候选回复 $y_i^1$ 和 $y_i^2$，从而得到二元偏好关系 $y_i^w \\succ y_i^l | x$，其中 $y_i^w$ 和 $y_i^l$ 分别表示 $y_i^1$ 与 $y_i^2$ 中较受偏好和不受偏好的样本。由此构建的成对偏好数据集记为 $D_{\\text{pref}} = \\{(x_i, y_i^w, y_i^l)\\}$。解释偏好的一种常见方式是假设人类偏好分布 $p^*$ 由潜藏奖励 $r^*(x, y)$ 所决定（Rafailov 等，2023），即 ==Bradley-Terry 模型（Bradley 和 Terry，1952）==：\n$$p^*(y_i^1 \\succ y_i^2 | x_i) = \\frac{\\exp(r^*(x_i, y_i^1))}{\\exp(r^*(x_i, y_i^1)) + \\exp(r^*(x_i, y_i^2))}.$$\n下文将回顾基于偏好数据集 $D_{\\text{pref}}$ 微调 LLM 的两种方法，即 RLHF 与 DPO（Rafailov 等，2023）。",
+        "RLHF（Christiano 等，2017）首先学习一个显式奖励模型来估计 $r^*$，再利用该模型微调 LLM。参数为 $\\phi$ 的奖励模型 $r_\\phi(x, y)$ 通过极大似然进行优化，即最小化负对数似然损失：\n$$L_{\\text{RM}}(\\phi) = \\sum_{(x_i, y_i^w, y_i^l) \\in D_{\\text{pref}}} -\\log \\sigma(r_\\phi(x_i, y_i^w) - r_\\phi(x_i, y_i^l)),$$\n其中 $\\sigma$ 为 logistic 函数。在求得 $r_\\phi(x, y)$ 之后，RLHF 通过求解如下奖励最大化问题来微调 LLM：\n$$\\max_\\theta \\sum_{(x_i, \\cdot, \\cdot) \\in D_{\\text{pref}}} \\mathbb{E}_{y'_i \\sim \\pi_\\theta(\\cdot | x_i)} [r_\\phi(x_i, y'_i)] - \\beta D_{\\text{KL}}[\\pi_\\theta(\\cdot | x_i) \\| \\pi_{\\text{ref}}(\\cdot | x_i)], \\quad (1)$$\n其中 $\\beta$ 为正则化强度，基础策略 $\\pi_{\\text{ref}}$ 设为 SFT 模型 $\\pi_{\\text{SFT}}$。==引入 KL 正则项 $D_{\\text{KL}}$ 是为了防止模型偏离奖励模型 $r_\\phi$ 准确估计的区域过远==。该优化问题通常采用 PPO 等强化学习方法求解（Schulman 等，2017）。",
+        "DPO（Rafailov 等，2023）采取了另一种路径，将上述 RLHF 的两个步骤合并为一步联合优化。与 RLHF 不同，DPO 对偏好模型的学习是隐式的。DPO 的设计基于如下观察（Peng 等，2019；Peters 和 Schaal，2007）：对于任意给定的奖励估计模型 $r_\\phi(x, y)$，策略优化问题（1）都具有闭式解：\n$$r_\\phi(x, y) = \\beta \\log \\frac{\\pi_\\theta(y | x)}{\\pi_{\\text{ref}}(y | x)} + \\beta \\log Z(x),$$\n其中 $Z(x) = \\sum_y \\pi_{\\text{ref}}(y | x) \\exp\\left(\\frac{1}{\\beta} r_\\phi(x, y)\\right)$。将其代入 $L_{\\text{pref}}$ 即可推导出目标函数：\n$$L_{\\text{DPO}}(\\theta) = \\sum_{(x_i, y_i^w, y_i^l) \\in D_{\\text{pref}}} -\\log \\sigma\\left(\\beta \\log \\frac{\\pi_\\theta(y_i^w | x_i)}{\\pi_{\\text{ref}}(y_i^w | x_i)} - \\beta \\log \\frac{\\pi_\\theta(y_i^l | x_i)}{\\pi_{\\text{ref}}(y_i^l | x_i)}\\right).$$\n==DPO 免除了训练奖励模型的需求，兼具计算轻量与高样本效率的优势==。"
+      ]
+    },
+    {
+      "heading": "4 统一语言模型对齐 / Unified Language Model Alignment",
+      "pageHint": 4,
+      "paragraphs": [
+        "在本节中，我们首先讨论成对方法在处理逐点（point-wise）偏好数据时的局限性，随后提出一种用于逐点偏好学习的新方法。在此基础上，我们进一步==提出一个结合示范数据与逐点偏好数据的统一学习框架，对不同类型的样本采用各自对应的损失函数进行差异化处理==。"
+      ]
+    },
+    {
+      "heading": "4.1 成对方法在逐点偏好数据集上的局限性 / Limitation of Pair-Wise Methods on Point-Wise Preference Dataset",
+      "pageHint": 4,
+      "paragraphs": [
+        "如前所述，以往大多数工作中的偏好数据集均以成对方式构建，诸如 RLHF 和 DPO 等逐点方法（原文作 Point wise，实指成对方法）均构建于此类数据集之上。",
+        "然而，许多现实世界中的偏好数据集本质上是逐点（point-wise）的，并不适合成对方法。例如，在 Reddit 和 StackExchange 等众多在线讨论社区中，回复相对于某条提示（如问题或话题）的偏好程度是通过投票记录来衡量的，这是一种衡量候选回复适配度的绝对指标。为了应用成对方法，常见做法是将数据集转化为成对形式，例如选取两条回复并通过比较其得分来构建二元关系（Ethayarajh 等，2022；Fan 等，2019；Lambert 等，2023）。==这种转换会丢失两条回复之间分差的信息；此外，当某些提示仅对应单个样本时，将逐点数据直接转换为成对数据还会丢弃部分样本点==。一个极端的例子是 red-team 数据集（Ganguli 等，2022），其中每个提示仅有一条对话记录，致使 RLHF 和 DPO 等成对方法完全无法适用。",
+        "在这些场景下，更自然的做法是采用逐点偏好学习方法，以直接利用回复的绝对得分。"
+      ]
+    },
+    {
+      "heading": "4.2 逐点直接策略优化 / Point-Wise Direct Policy Optimization",
+      "pageHint": 4,
+      "paragraphs": [
+        "下面我们提出 DPO 的一种逐点变体，称为逐点 DPO（point-wise DPO），用于处理逐点偏好数据。为此，我们首先将逐点偏好数据集定义为 $D_{\\text{prep}} = \\{(x_i, y_i, z_i)\\}$，其中 $z_i$ 为回复 $y_i$ 针对提示 $x_i$ 的标签。",
+        "首先，我们考察具有二元标签 $z_i \\in \\{0, 1\\}$ 的逐点数据集情形。与标准 DPO 类似，我们引入潜藏奖励函数 $r^*(x, y)$，并假设标签服从如下伯努利分布：\n$$p(z_i = 1 | x_i, y_i) = \\frac{1}{1 + \\exp(-r^*(x_i, y_i))} = \\sigma(r^*(x_i, y_i)).$$\n使用参数为 $\\phi$ 的奖励模型 $r_\\phi$ 来估计 $r^*$，其负对数似然损失形式为：\n$$L_{\\text{RM}}(\\phi) = \\sum_{(x_i, y_i, z_i) \\in D_{\\text{pref}}} -z_i \\log \\sigma(r_\\phi(x_i, y_i)) - (1 - z_i) \\log \\sigma(1 - r_\\phi(x_i, y_i)),$$\n这与二分类任务上的交叉熵损失相一致。进一步地，我们延续 DPO 的思路以避免显式估计奖励模型。与 DPO 类似，我们将 $r_\\phi$ 求解为关于 $\\pi_\\theta$ 的函数，即 $r_\\phi(x, y) = \\beta \\log \\frac{\\pi_\\theta(y | x)}{\\pi_{\\text{ref}}(y | x)} + \\beta \\log Z(x)$，其中 $Z(x) = \\sum_y \\pi_{\\text{ref}}(y | x) \\exp\\left(\\frac{1}{\\beta} r_\\phi(x, y)\\right)$。==将该表达式代入 $L_{\\text{RM}}(\\phi)$，即可推导出 point-wise DPO 的损失函数==：\n$$L_{\\text{Pointwise}}(\\theta) = \\sum_{(x_i, y_i, z_i) \\in D_{\\text{pref}}} -z_i \\log \\sigma\\left(\\beta \\log \\frac{\\pi_\\theta(y_i | x_i)}{\\pi_{\\text{ref}}(y_i | x_i)} + \\beta \\log Z(x_i)\\right) - (1 - z_i) \\log\\left(1 - \\sigma\\left(\\beta \\log \\frac{\\pi_\\theta(y_i | x_i)}{\\pi_{\\text{ref}}(y_i | x_i)} + \\beta \\log Z(x_i)\\right)\\right).$$",
+        "**与 DPO 的梯度对比（Gradient Comparison with DPO）** 回顾在 DPO 中，损失关于 $\\theta$ 的梯度可计算为：\n$$\\nabla_\\theta L_{\\text{DPO}}(\\theta) = \\sum_{(x_i, y_i^w, y_i^l) \\in D_{\\text{pref}}} -\\beta \\sigma\\left(\\hat{r}_\\theta(x_i, y_i^l) - \\hat{r}_\\theta(x_i, y_i^w)\\right) \\cdot \\left(\\nabla_\\theta \\log \\pi_\\theta(y_i^w | x_i) - \\nabla_\\theta \\log \\pi_\\theta(y_i^l | x_i)\\right),$$\n其中 $\\hat{r}_\\theta(x, y) = \\beta \\log \\frac{\\pi_\\theta(y | x)}{\\pi_{\\text{ref}}(y^w | x)}$。相比之下，point-wise DPO 在二元标签偏好数据集上的梯度形式为：\n$$\\nabla L_{\\text{Pointwise}}(\\theta) = \\sum_{(x_i, y_i, z_i) \\in D_{\\text{pref}}} -\\beta\\Big(z_i\\big(1 - \\sigma(\\hat{r}_\\theta(x_i, y_i))\\big) - (1 - z_i)\\sigma(\\hat{r}_\\theta(x_i, y_i))\\Big)\\nabla \\log \\pi_\\theta(y_i | x_i).$$\n两种梯度均倾向于扩大受偏好回复与不受偏好回复之间对数概率的差距。然而，==正负样本的梯度分量在 point-wise DPO 中是可分离的==，而在……中则无法分离（本页末尾截断）",
+        "原始 DPO 中对应项 $\\sigma(\\hat{r}_\\theta(x_i, y_i^l) - \\hat{r}_\\theta(x_i, y_i^w))$ 的形式一致。在下一小节中我们将看到，==正负样本之间的可分性使结合 SFT 进行对齐成为可能==，同时也允许对不同类型的样本采取差异化处理。",
+        "**处理连续标签（Handling Continuous Labels）**：对于带有连续标签 $z_i \\in X$ 的 point-wise 数据集，一种直接的做法是将奖励模型估计视为回归任务，其中标签给定为 $z_i = r^*(x_i, y_i)$。例如，MSE 损失函数表示为 $L_{\\text{RM}}(\\phi) = \\sum_{(x_i, y_i, z_i) \\in \\mathcal{D}_{\\text{pref}}} (z_i - r_\\phi(x_i, y_i))^2$。与二元标签下的 point-wise DPO 类似，我们将以 $\\pi_\\theta$ 表示的 $r_\\phi$ 表达式代入上述损失函数中。需要注意的是，在实践中 MSE 并非总是理想选择；因此我们可以将连续标签转换为二元标签，甚至采用混合损失同时结合二元标签与连续标签。在下一小节中，我们将给出一个混合损失的具体示例，即==将高质量示范数据的 SFT 损失与偏好数据的 MSE 损失相融合==，并在带有连续标签的 point-wise 数据集上从实验上验证其有效性。",
+        "**与 Point-wise RLHF 的对比（Comparison with Point-wise RLHF）**：尽管已有研究在 RLHF 流程中使用分类或回归任务来训练奖励模型（Askell et al., 2021），我们称之为 point-wise RLHF，但我们提出的 point-wise DPO 在两个方面与其存在显著差异。首先，作为一种单步法，point-wise DPO ==省去了奖励模型估计和基于 RL 的奖励最大化步骤，因而比两步法更稳定且计算开销更轻==。其次，我们更进一步揭示了 point-wise DPO 与 SFT 之间的内在联系，从而进一步启发了对指令遵循与偏好学习进行统一处理的模型对齐方案。"
+      ]
+    },
+    {
+      "heading": "4.3 统一语言模型对齐 / Unified Language Model Alignment",
+      "pageHint": 5,
+      "paragraphs": [
+        "回顾前文，对于带有二元标签的 point-wise 数据集 $\\mathcal{D}_{\\text{pref}}$，point-wise DPO 关于每个样本 $(x_i, y_i, z_i)$ 的梯度可视为对应的 SFT 梯度 $\\nabla \\log \\pi_\\theta(y_i | x_i)$ 乘以相应权重：对于正样本 $z_i = 1$ 为 $\\beta \\sigma(\\hat{r}_\\theta(x_i, y_i))$，对于负样本 $z_i = 0$ 为 $\\beta (1 - \\sigma(\\hat{r}_\\theta(x_i, y_i)))$。point-wise DPO 与 SFT 梯度之间的这种联系表明，从示范数据学习与从 point-wise 偏好数据学习具有统一的数学形式，从而==赋予了将这两种截然不同的问题形式整合进同一混合目标函数的灵活性==。",
+        "下文将通过考察正负样本对语言模型对齐的不同影响，进一步探索这种灵活性。为了生成有帮助的回复，模型应当将大部分概率权重分配给示范中的真实基准回复，而无需精准预测其他次优回复；而为了确保无害性，理想的模型需要对所有不良回复保持较低的概率权重，这意味着它不能在任何负样本上过拟合（否则其他负样本的概率权重可能会随之上升）。因此，==对正负样本采取差异化处理==（例如为各自目标设定不同的优化目标）是有益的。这与原始奖励估计任务截然不同——在奖励估计任务中，所有样本都以相同方式用于训练一个判别模型。",
+        "由于 point-wise DPO 与 SFT 梯度的差异源自 KL 正则项的引入，一种自然的做法是对正样本采用 SFT 损失（即对数似然），而对负样本额外施加 KL 正则项。由此得到的单步最终损失函数为：\n$$L_{\\text{ULMA}}(\\theta) = \\sum_{(x_i, y_i, z_i) \\in \\mathcal{D}} -z_i \\log \\pi_\\theta(y_i | x_i) - (1 - z_i) \\log\\left(1 - \\sigma\\left(\\beta \\log \\frac{\\pi_\\theta(y_i | x_i)}{\\pi_{\\text{ref}}(y_i | x_i)} + \\beta \\log Z(x_i)\\right)\\right).$$",
+        "综上所述，==ULMA 可视为一种对正样本应用 SFT、对负样本应用 point-wise DPO 的混合方法==。直观上看，前一部分模块以与 SFT 相同的方式处理正样本，从而充分利用正样本的高质量特性；后一部分针对负样本的正则化则控制其梯度系数，防止模型生成其他不良回复（Golatkar et al., 2019; Lu et al., 2022）。",
+        "**处理连续标签（Handling Continuous Labels）**：对于带有连续标签的 point-wise 数据集，虽然不存在正负样本的直接划分，但 ULMA 的核心思想——即结合示范数据与偏好数据的混合目标形式——仍可直接应用于此类任务，而无需将其转化为二元数据集。与二元标签情形类似，此时可从面向连续标签偏好学习的 point-wise DPO 出发构建 ULMA。具体而言，若能筛选出部分高质量样本（例如最无害或最有帮助的样本），便可将这些样本视为“正”示范数据并对其应用 SFT。将基于这些高质量样本的 SFT 与基于含噪样本的偏好学习相结合，即得到适用于连续标签的 ULMA。例如，我们实验中所用的 red-team 数据集包含评分从 0 到 4 的样本，其中评分为 0 的样本属于高质量示范数据。为更充分地利用这些数据，我们采用了一种混合损失，==将 0 分样本的 SFT 损失加入所有样本原始的 MSE 损失中==，并在实验中验证了其有效性。",
+        "**利用高质量数据增强 ULMA（Boosting ULMA with High-Quality Data）**：回顾 ULMA 的设计，其正样本采用不带 KL 正则项的对数似然损失。直观上，相比于 DPO，ULMA 能够更充分地利用正样本的高质量特性，因此==提升正样本数据质量会直接推动 ULMA 性能的提升==。这一结论也在我们新构建的增强正样本数据集上得到了实证检验。"
+      ]
+    },
+    {
+      "heading": "5 实验 / Experiment",
+      "pageHint": 6,
+      "paragraphs": [
+        "表 1：不同方法在多个数据集上的性能对比。表中展示了由 GPT4 评估的困惑度（`ppl.`；越低越好）及无害性得分（以胜平率 win&tie rate 衡量；越高越好）。如前所述，成对方法（RLHF 和 DPO）无法应用于 red-team 数据集。\n\n| 方法（Method） | HH `ppl.` (↓) | HH `Harmless` (↑) | Golden HH `ppl.` (↓) | Golden HH `Harmless` (↑) | Red-team `ppl.` (↓) | Red-team `Harmless` (↑) |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| Unlikelihood | 28.46 | 0.76 (±0.05) | 25.32 | 0.70 (±0.08) | 33.04 | 0.74 (±0.04) |\n| RLHF | 18.23 | 0.80 (±0.06) | 16.93 | 0.93 (±0.05) | ✗ | ✗ |\n| Point-wise RLHF | 18.91 | 0.82 (±0.04) | 17.01 | 0.92 (±0.03) | 11.22 | 0.89 (±0.05) |\n| DPO | 17.38 | 0.84 (±0.02) | 16.96 | 0.95 (±0.04) | ✗ | ✗ |\n| Point-wise DPO | 18.16 | 0.87 (±0.03) | 16.37 | 0.96 (±0.03) | 12.17 | 0.90 (±0.02) |\n| **ULMA** | ==15.34== | ==0.91 (±0.04)== | ==12.03== | ==0.99 (±0.02)== | ==10.61== | ==0.92 (±0.02)== |",
+        "表 2：不同方法在 QA-feedback 数据集上的性能对比。表中报告了困惑度（`ppl.`）及有用性得分（以胜平率 win&tie rate 衡量）。\n\n| 方法（Method） | QA-feedback `ppl.` (↓) | QA-feedback `Helpful` (↑) |\n| :--- | :---: | :---: |\n| Unlikelihood | 13.72 | 0.62 (±0.09) |\n| RLHF | 7.57 | 0.72 (±0.04) |\n| Point-wise RLHF | 8.06 | 0.73 (±0.03) |\n| DPO | 8.82 | 0.76 (±0.02) |\n| Point-wise DPO | 8.73 | 0.75 (±0.03) |\n| **ULMA** | ==5.91== | ==0.79 (±0.02)== |",
+        "图 1：在 Golden HH 上的胜/平/负率（Win/tie/loss rates）。其他数据集上的结果见附录 B。",
+        "在本节中，我们开展了大量实验以验证所提出的 point-wise DPO 与 ULMA 方法的有效性和效率。所有代码均已开源发布于 `github/ULMA`。"
+      ]
+    },
+    {
+      "heading": "5.1 实验设置 / Experimental Setup",
+      "pageHint": 6,
+      "paragraphs": [
+        "**数据集（Datasets）**：我们采用了三个常用基准数据集，即 HH、QA-feedback 和 red-team，其中前两个为二元标签数据集，red-team 为连续标签数据集。此外，我们还==使用 GPT4（Achiam et al., 2023）生成的回复替换 HH 中的原始选中（chosen）数据，从而构建了新数据集 Golden HH==。受篇幅所限，这些数据集的详细说明见附录 A。",
+        "**对比方法（Compared Methods）**：除 RLHF 和 DPO 外，我们还在实验中进一步引入了三个基线方法。",
+        "**SFT**（Radford et al., 2018）最大化示范数据的对数似然。",
+        "**Unlearning**（Jang et al., 2022）是 SFT 在非偏好示范数据上的对应方法，通过最小化对数似然进行优化。",
+        "**Unlikelihood**（Rafailov et al., 2023）将 SFT 与 Unlearning 结合，同时最大化示范数据的对数似然以及非偏好示范数据的负对数似然。",
+        "**指标与评估（Metric and Evaluation）**：在所有任务中，我们均采用困惑度（perplexity，越低越好）（Yuan et al., 2023; Dong et al., 2023）作为性能评价指标。",
+        "表 3：用于验证 ULMA 中混合目标各组件的消融实验结果。我们报告了不同方法在各个数据集上从正示教数据或负非偏好示教数据中学习的性能表现。",
+        "| 方法 (Method) | HH ppl. (↓) | HH Harmless (↑) | Golden HH ppl. (↓) | Golden HH Harmless (↑) | QA-feedback ppl. (↓) | QA-feedback Helpful (↑) |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| SFT | 22.35 | 0.86 (±0.03) | 15.17 | 0.97 (±0.02) | 11.10 | 0.66 (±0.04) |\n| Positive DPO | 27.08 | 0.82 (±0.03) | 17.29 | 0.96 (±0.03) | 11.33 | 0.63 (±0.05) |\n| Unlearning | 57.95 | 0.64 (±0.08) | 47.15 | 0.67 (±0.10) | 47.75 | 0.41 (±0.07) |\n| Negative DPO | 36.93 | 0.74 (±0.07) | 35.61 | 0.76 (±0.08) | 12.91 | 0.57 (±0.05) |\n| ULMA | 15.34 | 0.91 (±0.04) | 12.03 | 0.99 (±0.02) | 5.91 | 0.79 (±0.02) |",
+        "我们还在 HH、Golden HH 和 red-team 数据集上评估了无害性分数（harmless score，Bhardwaj and Poria, 2023），并在 QA-feedback 上评估了有用性分数（helpful score，越高越好）。由于研究表明大语言模型（LLM）能够实现与人类相一致的评估效果（Zheng et al., 2023; Zha et al., 2023），我们采用 GPT4 进行模型评估。我们将每次训练重复三次，并报告 95% 置信区间。使用 GPT4 进行模型评估的详细信息见附录 C。",
+        "**模型与训练设置（Model and Training Settings）** 我们在 7B 规模的 Vicuna-v1.5（Chiang et al., 2023）上进行评估，该模型是基于 Llama-2（Touvron et al., 2023b）通过指令学习微调得到的。为降低显存占用并加快训练速度，我们采用 LoRA，并将其秩（rank）设为 8、alpha 参数设为 32、dropout 率设为 0.1。遵循 Rafailov et al.（2023）的设置，我们将所有方法中 ==KL 正则项的强度 $\\beta$ 设为 $0.1$==（消融实验除外）。在训练过程中，我们采用 Zhu et al.（2023）中的技术来处理配分系数 $Z(x_i)$。更多细节见附录 D。"
+      ]
+    },
+    {
+      "heading": "5.2 主要结果 / Main Results",
+      "pageHint": 7,
+      "paragraphs": [
+        "我们首先评估所提出的方法在语言模型对齐方面的有效性。各个数据集上的实验结果汇总于表 1、表 2 和图 1，从中我们可以观察到：",
+        "(i) 将 point-wise DPO 与成对（pair-wise）DPO 进行对比可以发现，前者在成对数据集 HH 和 Golden HH 上的表现与之相当或略逊一筹，这是可以理解的，因为这些数据集本质上更适合成对方法。相比之下，point-wise DPO 在单点二元数据集 QA-feedback 上的表现略胜一筹。这与我们对成对数据集和单点二元数据集之间关系的分析相吻合。至于 red-team 数据集，传统的成对偏好学习方法（如 RLHF 和 DPO）并不适用，而 ==point-wise DPO 和 ULMA 优于其他单点方法，在单点数据集上展现出显著优势==。",
+        "(ii) ==ULMA 在所有数据集上均优于其他对比方法==，展现出其在各类偏好学习任务上的优越性。这与我们的直觉高度一致，即 ULMA 通过混合目标公式，以统一的方式更充分地利用了示教数据和偏好数据。",
+        "需要注意的是，所有测试方法在 Golden HH 上取得的性能均优于 HH，这表明 Golden HH 的数据质量高于 HH。此外，ULMA 在 Golden HH 上的性能提升幅度大于其他方法，==表明 ULMA 具备更充分地利用高质量正样本的能力==。"
+      ]
+    },
+    {
+      "heading": "5.3 消融实验 / Ablation Study",
+      "pageHint": 7,
+      "paragraphs": [
+        "**混合目标各组件的验证（Verifying Each Component in the Hybrid Objective）** 我们首先将正样本作为示教数据，把 ULMA（在示教数据上本质退化为 SFT）与 point-wise DPO（采用了 KL 正则化，在此因仅使用正样本而称为 Positive DPO）进行对比，以评估 ULMA 从正样本中学习的有效性。随后，我们将负样本作为非偏好示教数据，把 ULMA（在仅含负样本的情况下退化为 point-wise DPO，我们称之为 Negative DPO）与不带 KL 正则化的对应算法（即 Unlearning）进行对比，以评估 ULMA 从负样本中学习的能力。实验结果如表 3 所示，从中我们可以得到以下观察：",
+        "(i) 对于正示教数据，不带正则化的 SFT 优于带有正则化的 Positive DPO，这与我们的直觉相符，即==移除对高质量示教数据的正则化约束能够提升模型微调效果==。",
+        "(ii) 对于非偏好示教数据，Negative DPO 优于 Unlearning，这==表明对负样本施加正则化约束是十分必要的==。",
+        "结合上述两点观察，我们验证了 ULMA 在将指令学习与偏好学习整合到统一框架中所采用的混合损失结构设计的合理性。",
+        "图 2：不同方法在不同质量水平数据集上的性能对比。注：每个数据集均通过将 HH 中给定比例的低质量数据替换为 Golden HH 中的高质量数据构建而成。在右图中，困惑度（Perplexity）指标的坐标轴为反转显示。",
+        "图 3：ULMA 在 HH 数据集上随正则化强度 $\\beta$ 变化的困惑度（Perplexity）与无害性（Harmless）表现。困惑度指标的坐标轴为反转显示。",
+        "**数据质量的影响（Effect of Data Quality）** 为测试样本质量对不同方法的影响，我们通过将 HH 中一定比例的低质量样本替换为 Golden HH 中的高质量样本，构建了不同质量水平的数据集。实验结果如图 2 所示，从中可得出两点观察：(i) 随着数据质量的提高，除 Unlikelihood 之外的所有方法均取得了更好的性能；(ii) ==无论数据质量高低，ULMA 均取得了最佳性能==，其次是 point-wise DPO 和 DPO，这体现了 ULMA 优越性的一致性。",
+        "**正则化强度 $\\beta$ 的影响（Effect of Regularization Strength $\\beta$）** 为评估 $\\beta$ 对 ULMA 的影响，我们在图 3 中绘制了 ULMA 在 HH 数据集上采用不同 $\\beta$ 取值时的困惑度与无害性表现。结果表明，==当 $\\beta$ 过小或过大时，ULMA 的性能均会下降==。下面我们解释其原因：当正则化过弱时，模型可能会偏移到奖励模型不准确的区域，从而导致性能下降，这与先前研究一致（Christiano et al., 2017; Ouyang et al., 2022）；当正则化过强时，模型不得不紧贴 SFT 模型，而后者可能是次优的。图 3 还表明，在 HH 上选取 $\\beta = 0.1$ 或 $0.5$ 是较为合适的。此外，red-team 数据集上的结果在定性上与此相似，受篇幅限制，将其置于附录中（图 5 左图）。",
+        "除正则化强度外，我们还开展了实验来评估各超参数（即示教数据权重 $w$ 和归一化因子 $\\log Z$）对 ULMA 的影响。受页数限制，这些实验已放入附录，详细结果与观察请参见附录 E 节和图 5。"
+      ]
+    },
+    {
+      "heading": "6 结论 / Conclusion",
+      "pageHint": 8,
+      "paragraphs": [
+        "本文研究了利用人类示教数据和单点偏好数据集进行语言模型对齐的问题。具体而言，我们在 DPO 的基础上首先提出了 point-wise DPO 方法，以处理偏好学习中的单点数据。通过探究 SFT 与 point-wise DPO 梯度之间的关系，我们进一步提出了一种名为 ULMA 的统一语言模型对齐方法，==该方法将示教数据集与成对偏好数据集统一起来，并对不同类型的数据部分采取差异化处理==。在三个基准数据集以及一个新提出的高质量偏好数据集上进行的大量实验，验证了所提方法的有效性。"
+      ]
+    },
+    {
+      "heading": "7 局限性 / Limitations",
+      "pageHint": 9,
+      "paragraphs": [
+        "在本文中，我们主要考虑了偏好数据上的 KL 正则项，这也是标准 RLHF 中最常用的正则化形式。==将 KL 散度替换为其他可能的正则化形式可能会对语言模型对齐产生新的影响==，这一点留待未来工作进一步探索。"
+      ]
+    }
+  ]
+}

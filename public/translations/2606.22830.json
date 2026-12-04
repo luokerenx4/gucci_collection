@@ -1,0 +1,170 @@
+{
+  "id": "2606.22830",
+  "titleZh": "寻找证据：面向在线策略推理蒸馏的决策支撑 Token 发现",
+  "takeaways": [
+    "揭示推理链含高熵==决策 Token==与低熵高分歧==证据 Token==两类知识，后者长期被熵筛选遗漏。",
+    "提出 ==DEAR== 两阶段蒸馏，先用熵定锚点，再借隐状态余弦相似度与师生分歧定位证据 Token。",
+    "跨三组师生配置超越标准 OPD，竞赛数学最高提升 ==+2.5pp==，代码生成最高提升 ==+5.7pp==。"
+  ],
+  "bodyPages": 9,
+  "fullText": true,
+  "sections": [
+    {
+      "heading": "论文信息与摘要 / Title & Abstract",
+      "pageHint": 1,
+      "paragraphs": [
+        "**《寻找证据：为在线策略推理蒸馏发掘决策支撑 Token》（Finding the Evidence: Discovering Decision-Supporting Tokens for On-Policy Reasoning Distillation）**\n作者：Jinwei Xiao¹, Zhuowen Han³, Yueqing Sun¹, Zhengxi Lu¹, Yuxin Liu¹, Zhiyuan Yao¹, Wentao Chen², Qi Gu†¹, Xunliang Cai¹\n单位：¹Meituan Longcat Team；²南京大学（Nanjing University）；³天津大学智能与计算学部 TJUNLP Lab（TJUNLP Lab, College of Intelligence and Computing, Tianjin University）\n邮箱：xiaojinwei0917@gmail.com, guqi03@meituan.com",
+        "**摘要（Abstract）**：在线策略蒸馏（On-policy distillation）通过密集的 token 级监督迁移推理能力，然而这种可迁移信号的本质尚不明确。我们发现，==推理链中包含两类需要不同发掘机制的知识：决策（decision，即在何处分支）通过学生模型的不确定性显露出来，而证据（evidence，即证明决策合理性的中间步骤）则隐藏在学生模型自信却出错的位置==。现有方法仅能捕捉到决策，而证据 token 中蕴含的实质性知识仍未能得到迁移。为此，我们提出了 DEAR（Decision-Evidence Aware Reasoning Distillation，决策–证据感知推理蒸馏）：该方法首先通过学生熵识别决策，随后==借助隐状态与决策锚点之间的余弦相似度发掘其支撑证据，并利用教师–学生散度进行加权增强，以优先弥补最大的知识缺口==。在数学与代码基准测试的三种学生–教师配置下，DEAR 一致优于标准 OPD，在竞赛数学任务上最高提升 +2.5pp，在代码生成任务上最高提升 +5.7pp。"
+      ]
+    },
+    {
+      "heading": "1 引言 / Introduction",
+      "pageHint": 1,
+      "paragraphs": [
+        "在线策略蒸馏（OPD）已成为教导小模型进行推理的主流范式：学生模型在其自身策略下生成轨迹，教师模型则提供密集的 token 级监督信号（Agarwal et al., 2024; Gu et al., 2024）。尽管 OPD 十分有效，它仍留下了一个关键问题悬而未决：学生模型应当从每个 token 中学习什么？在全部 token 上进行训练会稀释监督信号；近期研究通过筛选高熵 token 来聚焦学习重点（Wang et al., 2026），但蒸馏后的学生模型在实质内容上依然频频出错。它能够在恰当的时机写出“Let us try factoring（让我们尝试因式分解）”，但紧接着的中间步骤却是错的，变量代换不正确，推导也无法成立。",
+        "进一步审视可以发现，承载推理能力的 token 分为两个截然不同的类别（§2）：",
+        "• **决策 token（Decision tokens）**：学生模型在多条推理路径之间面临真实不确定性的位置，例如逻辑连接词、策略选择以及分支标记。这类 token 会通过学生熵自然地显现出来。",
+        "• **证据 token（Evidence tokens）**：==学生模型充满自信地生成了错误中间结果的位置==，例如错误的推导、有误的变量代换或错误的 API 调用。这类 token 对熵而言是不可见的，因为学生模型“不知道自己不知道”。",
+        "这两类 token 无法通过同一种机制来发掘。熵能够暴露前者，却对后者视而不见。当前的训练方法——无论是全量 token 训练还是基于熵的筛选方法（Wang et al., 2026; Ko et al., 2026; Jin et al., 2026）——要么将信号稀释在所有 token 中，要么仅捕捉到决策，从而使实质性的推理知识未能得到迁移（§2）。",
+        "那么，如何才能发掘出证据呢？核心洞见在于，==真正的证据 token 与邻近的决策共享推理上下文==：一个错误的中间结果会参与到引发它的那个决策点所开启的同一段推导之中。相比之下，噪声来源（如误差累积、风格差异）则缺乏这种关联（§2）。",
+        "我们提出了 DEAR（Decision-Evidence Aware Reasoning Distillation），一种面向 OPD 的两阶段 token 选择方法。第一阶段通过学生熵识别决策；第二阶段通过隐状态与决策锚点之间的余弦相似度发掘证据，并辅以教师–学生散度加权，以优先攻克最大的知识缺口。我们的主要贡献如下：",
+        "• 我们揭示了推理链可分解为“决策”与“证据”两种成分，这是两类需要截然不同发掘机制的知识（§2）。",
+        "• 我们提出了 DEAR，通过证据与决策之间的关联来发掘证据：余弦相似度确保了推理上下文的相关性，而散度增强则优先聚焦于知识缺口。",
+        "• 在三种学生–教师配置下的六个数学基准与三个代码基准上，==DEAR 相比标准 OPD 在竞赛数学上最高取得 +2.5pp 的提升，在代码生成上最高取得 +5.7pp 的提升（§4）==。",
+        "图 1：DEAR 方法总览。❶ 学生模型生成一条 rollout 轨迹；逐 token 计算学生熵 $H_t^S$ 与教师–学生对数概率散度 $\\delta_t$。❷ 决策识别（Decision Identification）：熵值最高的 top-$p\\%$ token 构成决策集 $D$。❸ 证据发现（Evidence Discovery）：对非决策 token 计算其与决策锚点的余弦相似度，并结合散度进行加权增强；得分最高的 top-$q\\%$ 构成证据集 $E$。❹ 仅在 $S = D \\cup E$ 上计算 OPD 损失，以更新学生模型的策略。"
+      ]
+    },
+    {
+      "heading": "2 剖析蒸馏信号 / Dissecting the Distillation Signal",
+      "pageHint": 2,
+      "paragraphs": [
+        "我们分析 token 级的蒸馏信号，以揭示推理决策与其支撑证据之间的关系。所有分析均采用 Qwen2.5-1.5B-Instruct（Yang et al., 2024）（学生）与 Qwen3-4B-Instruct（Team, 2025）（教师）在 DeepMath-103K（He et al., 2025）上第一个训练 epoch 的 rollout 数据，样本量为 $n = 200$。这一跨家族模型对（即 §4.1 中的 Setting B）最大化了决策与证据之间的鸿沟，从而使该现象最为显著。",
+        "**发现 1（Finding 1）**：==蒸馏信号极其稀疏。极少数 token 承载了绝大部分梯度质量，这为 token 选择提供了动机。==",
+        "我们使用洛伦兹曲线（Lorenz curve）来衡量信号的集中度，该曲线绘制了按单个 token 优势（advantage）幅值排序后的累计梯度质量与累计 token 比例之间的关系。完全均匀的信号会沿着对角线分布；偏离对角线则表明存在不均匀性，这种不均匀性可通过基尼系数（Gini coefficient）量化（0 表示完全均匀，1 表示最大程度集中）。图 2 显示基尼系数达到了 0.776：==top-20% 的 token 贡献了约 80% 的总梯度质量==。这种极端的稀疏性为 token 选择提供了充分理由，但关键问题不在于选择多少 token，而在于选择哪一类 token。",
+        "图 2：蒸馏信号极其稀疏。top-20% 的 token 承载了约 80% 的总梯度质量（Gini = 0.776）。（a）对数概率散度（单个 token 优势）分布，中位数 Median = 0.146，P80 = 1.922；（b）洛伦兹曲线（Gini = 0.776），包含洛伦兹曲线与均等线。",
+        "**发现 2（Finding 2）**：==熵筛选出的是推理骨架（reasoning skeleton），而非推理知识。==高熵位置通常是连接词和分支标记；实质性的中间步骤则普遍处于低熵状态。",
+        "图 3 可视化了一道典型数学题上的逐 token 熵分布。中间步骤的 token——包括学生模型写出错误数值的那些位置——依然保持着一致的低熵水平。",
+        "因此，基于熵的筛选捕捉到了学生模型“在何处做出决策”，却没有捕捉到它“在决策之间具体生成了什么”。这解释了该方法的有效性（Wang et al., 2026）：决策 token 对训练而言确实至关重要。然而这也暴露出一个缺口：==支撑这些决策的推理知识存在于低熵位置之中，任何基于熵的选择器都无法触及这些位置==。",
+        "图 3：熵集中分布于推理骨架上。高亮位置对应逻辑连接词与分支标记；无论结果正确与否，中间步骤的 token 均一致呈深色。",
+        "图 4：token 分布全景图。“熵锚点（Entropy Anchor）”token（蓝色）可被熵选择捕获；“证据显著性扩展（Evidential Salience Expansion）”token（粉色）则集中于低熵、高散度区域。",
+        "发现 3（Finding 3）：==被遗漏的推理知识集中存在于学生模型“自信却出错”的“证据 token（evidence tokens）”中==。这些位置在结构上对熵选择是不可见的。",
+        "被遗漏的知识究竟位于何处？我们将所有响应 token 绘制在 $(H^S_t, \\delta_t)$ 平面上（图 4），其中 $\\delta_t = |\\log \\pi_\\theta(y_t) - \\log \\pi_T(y_t)|$ 用于衡量教师与学生模型之间的分歧。图的左上方出现了一个清晰的聚簇：低学生熵与高散度并存。这些位置正是学生模型自信地写下错误数值、而教师模型会予以纠正之处。",
+        "我们将这类 token 称为证据 token（evidence tokens）。正如我们在 §4.4 中所展示的，它们承载了总梯度质量的相当大一部分，但在熵选择下的召回率却几乎为零。这并非调参失败，而是==一种结构上的必然局限：学生熵的任何单调函数无论散度多高，都必然会对低熵位置赋予接近于零的重要性==。",
+        "图 5：证据围绕决策聚集。决策 token（红色）标示推理分支；证据 token（蓝色）在同一推理链条内执行中间步骤；未被选中的 token（灰色）则与任何决策均无关联。",
+        "发现 4（Finding 4）：==真正的证据 token 与邻近决策共享推理上下文；而具有相似散度的噪声 token 则不然==。",
+        "仅依据散度进行选择虽能召回证据，但同时也会引入噪声：误差累积（Li et al., 2026）与风格差异都会在并不支撑任何决策的情况下产生高散度。图 5 展示了其中的关键区别：真正的证据围绕决策聚集，而噪声 token 则是孤立出现的。",
+        "我们通过隐藏状态（hidden-state）余弦相似度将这一观察操作化：一个 token 与任意决策锚点之间的最大相似度，衡量了它是否参与同一推理上下文，这也促使我们将余弦相似度用作证据检测的门控机制。"
+      ]
+    },
+    {
+      "heading": "3 方法 / Method",
+      "pageHint": 3,
+      "paragraphs": [
+        "我们的分析表明，==完整的推理蒸馏需要同时捕获决策 token 与证据 token==。熵选择可以识别决策；而我们的任务则是发掘支撑这些决策的证据。下面我们将这一直觉形式化。"
+      ]
+    },
+    {
+      "heading": "3.1 背景知识 / Background",
+      "pageHint": 3,
+      "paragraphs": [
+        "在策略蒸馏（On-policy distillation）。令 $\\pi_\\theta$ 表示以 $\\theta$ 为参数的学生策略，$\\pi_T$ 表示冻结参数的教师模型。给定提示词 $x$，学生模型采样生成响应 $y = (y_1, \\dots, y_T)$。策略梯度风格（PG-style）的 OPD（Yang et al., 2026; Ko et al., 2026）利用教师模型的对数概率计算逐 token 优势值：\n\n$$A_t = -\\big(\\log \\pi_\\theta(y_t \\mid x, y_{<t}) - \\log \\pi_T(y_t \\mid x, y_{<t})\\big), \\qquad (1)$$\n\n该式源自对序列级反向 KL 散度 $D_{\\mathrm{KL}}(\\pi_\\theta \\parallel \\pi_T)$ 求导（完整推导见附录 E），并优化如下裁剪策略梯度损失（clipped policy-gradient loss）：\n\n$$\\mathcal{L}_{\\mathrm{OPD}} = -\\frac{1}{T}\\sum_{t=1}^{T} \\mathrm{sg}(A_t) \\cdot \\min\\Big(\\rho_t \\cdot \\mathrm{sg}(A_t),\\; \\mathrm{clip}(\\rho_t, 1 - \\epsilon, 1 + \\epsilon) \\cdot \\mathrm{sg}(A_t)\\Big), \\qquad (2)$$\n\n其中 $\\rho_t = \\pi_\\theta(y_t) / \\pi^{\\mathrm{old}}_\\theta(y_t)$ 为重要性比率，$\\mathrm{sg}(\\cdot)$ 表示停止梯度（stop-gradient）。",
+        "熵选择 OPD（仅决策蒸馏，Entropy-selective OPD）。学生模型的逐 token 熵定义为：\n\n$$H^S_t = -\\sum_{v} \\pi_\\theta(v \\mid x, y_{<t}) \\log \\pi_\\theta(v \\mid x, y_{<t}). \\qquad (3)$$\n\n熵选择（Wang et al., 2026）将损失函数限制在熵最高的前 $p\\%$ 个位置上；正如 §2 所确立的，这些位置对应着推理决策 token。令 $\\tau_p$ 表示 $\\{H^S_t\\}_{t=1}^T$ 的 $(1 - p)$ 分位数，则决策集合为：\n\n$$D = \\{t : H^S_t \\ge \\tau_p\\}. \\qquad (4)$$\n\n这能够捕获推理骨架，但无法触及证据 token（§2）。"
+      ]
+    },
+    {
+      "heading": "3.2 DEAR：决策-证据感知推理蒸馏 / DEAR: Decision-Evidence Aware Reasoning Distillation",
+      "pageHint": 4,
+      "paragraphs": [
+        "DEAR 通过发掘支撑每一项决策的证据 token，对仅决策蒸馏进行了扩展（图 1）。",
+        "阶段 1：决策识别（Decision identification）。按学生熵排名前 $p\\%$ 的 token 被识别为决策 token 集合 $D$（式 4）。这些位置标志着学生模型面临真正的推理抉择，既作为训练目标，也作为证据发掘的查询锚点。",
+        "阶段 2：证据发掘（Evidence discovery）。给定一组决策后，我们提出一个问题：还有哪些其他 token 在支撑这些决策？我们直接从本就用于计算熵的前向传播过程中，提取学生模型最深 Transformer 层 $L$ 的隐藏状态 $h^L_t \\in \\mathbb{R}^d$。对于每一个非决策 token $y_j$，我们计算它与任意决策之间的最大余弦相似度：\n\n$$a_j = \\max_{i \\in D} \\frac{h^L_i \\cdot h^L_j}{\\|h^L_i\\| \\cdot \\|h^L_j\\|}. \\qquad (5)$$\n\n较高的 $a_j$ 意味着位置 $j$ 与某项决策共享推理上下文，参与了同一步推理或产生了相关的中间结果。由于每个隐藏状态 $h^L_t$ 都将所有因果可达的上下文压缩用于下一 token 预测（Elhage et al., 2021），==该空间中的余弦相似度捕获的是推理上下文的共享，而非表层结构相似性==（见附录 A）。这使得证据发掘能够从决策传播至支撑它们的中间步骤。",
+        "知识差距评分（Knowledge-gap scoring）。并非所有与决策相关的 token 都需要纠正；其中一些证据学生模型本身已经掌握。为了筛选出教师模型拥有而学生模型欠缺知识的证据，我们引入教师—学生散度作为增强项。两个信号均通过逐样本最小-最大归一化（per-sample min-max）缩放至 $[0, 1]$：\n\n$$\\hat{a}_j = \\mathrm{MinMax}(a_j), \\qquad \\hat{\\delta}_j = \\mathrm{MinMax}(\\delta_j), \\qquad (6)$$\n\n并组合为证据显著性分数（Evidence Salience Score）：\n\n$$s_j = \\underbrace{\\hat{a}_j}_{\\text{证据相关性 (evidence relevance)}} \\times \\underbrace{(1 + \\hat{\\delta}_j)}_{\\text{知识差距 (knowledge gap)}}. \\qquad (7)$$\n\n==余弦相似度 $\\hat{a}_j$ 充当证据门控：无论散度多大，在语义上远离所有决策的 token 都会获得接近于零的分数==。正如 §2 所确立的，噪声源（误差累积、行文风格）与决策缺乏语义关联，因此该门控会自然地将其排除。随后，散度 $\\hat{\\delta}_j$ 在候选证据中起到加权提升作用，优先选出教师模型拥有而学生模型欠缺知识的那些 token。我们在附录 D 中对该评分设计进行了消融实验。",
+        "最终选择：决策 $\\cup$ 证据（Final selection: decisions $\\cup$ evidence）。我们按混合分数选取排名前 $q\\%$ 的非决策 token，并与决策集合取并集：\n\n$$S = \\underbrace{D}_{\\text{决策 (decisions)}} \\cup \\underbrace{\\mathrm{TopK}_q\\big(\\{s_j\\}_{j \\notin D}\\big)}_{\\text{证据 (evidence)}}. \\qquad (8)$$\n\nOPD 损失（式 2）仅在集合 $S$ 上计算，该集合构成了完整的可蒸馏推理链：既包含在何处决策，也包含支撑这些决策的依据。当 $p = 0.2$ 且 $q = 0.2$ 时，==总选择集大约覆盖了响应中 36% 的 token==。",
+        "计算开销（Computational overhead）。隐藏状态 $h^L_t$ 直接提取自学生模型已有的前向传播过程（`output_hidden_states=True`），仅需……（本页至此截断）",
+        "**算法 1：DEAR：为推理决策寻找证据（Finding Evidence for Reasoning Decisions）**\\n输入（Require）：学生模型 $\\pi_\\theta$，教师模型 $\\pi_T$，提示词 $x$，比例 $p, q$\\n输出（Ensure）：所选 token 掩码 $S$\\n1: $y \\sim \\pi_\\theta(\\cdot \\mid x)$  ▷ 学生模型采样生成（Student rollout）\\n2: 计算 $\\log \\pi_\\theta(y_t), H_t^S, h_t^L \\ \\forall t$  ▷ 学生模型前向传播（含隐藏状态）\\n3: 计算 $\\log \\pi_T(y_t) \\ \\forall t$  ▷ 教师模型前向传播\\n4: $I \\leftarrow |\\log \\pi_\\theta(y_t) - \\log \\pi_T(y_t)| \\ \\forall t$  ▷ 逐 token 知识差距\\n▷ 阶段 1：决策识别（Decision Identification）\\n5: $\\mathcal{D} \\leftarrow \\{t : H_t^S \\ge \\tau_p\\}$  ▷ 前 $p\\%$ 高熵 token $\\to$ 决策 token\\n▷ 阶段 2：证据发现（Evidence Discovery）\\n6: $\\bar{h}_t \\leftarrow h_t^L / \\|h_t^L\\| \\ \\forall t$  ▷ $\\ell_2$ 归一化\\n7: $a_j \\leftarrow \\max_{i \\in \\mathcal{D}} \\bar{h}_i \\cdot \\bar{h}_j \\ \\forall j \\notin \\mathcal{D}$  ▷ 证据与决策的相关性\\n8: $\\hat{a}_j, \\hat{\\delta}_j \\leftarrow \\mathrm{MinMax}(a_j), \\mathrm{MinMax}(\\delta_j)$  ▷ 归一化至 $[0, 1]$\\n9: $s_j \\leftarrow \\hat{a}_j \\times (1 + \\hat{\\delta}_j) \\ \\forall j \\notin \\mathcal{D}$  ▷ 证据相关性 $\\times$ 知识差距\\n10: $\\mathcal{E} \\leftarrow \\mathrm{TopK}_q(\\{s_j\\}_{j \\notin \\mathcal{D}})$  ▷ 前 $q\\%$ 证据 token\\n11: return $S \\leftarrow \\mathcal{D} \\cup \\mathcal{E}$  ▷ 决策 token $\\cup$ 证据 token",
+        "==无需额外的前向传播。证据发现可归结为单次批量矩阵乘法 $\\bar{H}_{\\mathcal{D}} \\cdot \\bar{H}_{\\mathrm{all}}^{\\top}$，其计算开销仅为 $O(|\\mathcal{D}| \\times T \\times d)$，与 Transformer 前向传播相比微不足道==。完整流程总结于算法 1。"
+      ]
+    },
+    {
+      "heading": "4.1 实验设置 / Setup",
+      "pageHint": 5,
+      "paragraphs": [
+        "**基准测试。** 我们在六个数学推理基准上进行评估：MATH-500 (Gao et al., 2025)、Minerva Math (Lewkowycz et al., 2022)、AMC 2023、Olympiad Bench (He et al., 2024)、AIME 2024 (MAA, 2024) 以及 AIME 2025 (MAA, 2025)。我们报告 Avg@8 指标：针对每道题目，在温度为 1.0 的条件下采样 8 个回复，并报告跨样本的平均准确率。此外，我们还在代码生成任务上进行了评估（第 4.3 节）。",
+        "**基线方法。** 我们对比了以下方法：(1) Offline KD，在教师模型生成的解答上进行 SFT；(2) Standard OPD，在所有回复 token 上进行训练；以及 (3) DEAR，设定决策比例 $p=0.2$、证据比例 $q=0.2$。此外，我们还在消融实验（第 4.5 节）中对比了仅决策蒸馏（即熵选择性 OPD，entropy-selective OPD (Wang et al., 2026)），移除阶段 2 即可使 DEAR 退化为该基线方法。所有方法均在相同的提示词集合上训练相同的轮数（epochs）。",
+        "**模型配置。** 我们测试了三组学生–教师模型对，以改变决策–证据差距。配置 A（Setting A）：以 Qwen2.5-1.5B-Instruct (Yang et al., 2024) 作为学生模型，从 Qwen2.5-14B-Instruct 进行蒸馏（同家族模型，差距中等）。配置 B（Setting B）：以 Qwen2.5-1.5B-Instruct 作为学生模型，从 Qwen3-4B-Instruct (Team, 2025) 进行蒸馏（跨家族模型，差距较大）。配置 C（Setting C）：以 Qwen3-1.7B 作为学生模型，从 Qwen3-4B-Instruct 进行蒸馏（同家族模型，学生模型更强，差距较小）。==配置 A 与配置 B 共享同一学生模型，从而能够单独剥离出决策–证据对齐所带来的影响==。训练细节见附录 F。"
+      ]
+    },
+    {
+      "heading": "4.2 主要结果：数学推理 / Main Results: Mathematical Reasoning",
+      "pageHint": 5,
+      "paragraphs": [
+        "表 1 报告了全部三种配置下的实验结果。==DEAR 在所有配置下的每一个基准测试中均取得了最优或次优的结果，且最大的性能提升集中在最具挑战性的难题上==。",
+        "**在线策略方法总体上优于离线知识蒸馏（Offline KD）。** Offline KD 相比基础模型有所提升，但在大多数基准上均被在线策略方法超越。唯一的例外是 Minerva Math，在该基准上 Offline KD 的优势可能源于其生成的解答更加简短、公式化，更契合该基准的格式特点。总体而言，在线策略方法的领先优势在配置 B 中最为显著，因为在该配置下，离线教师轨迹与学生模型的生成风格匹配度极差。",
+        "**证据发现在最难的题目上放大了增益。** DEAR 的性能提升主要集中在竞赛级基准测试上，这类题目中的多步推导会产生较长的证据链。==在配置 A 的 AIME 2024 上，DEAR 达到了 4.58%，而 Standard OPD 为 2.08%，实现了 2.2 倍的提升；在配置 B 的 AIME 2025 上，DEAR 达到 3.33%，对比 Standard OPD 的 1.25% 实现了 2.7 倍的提升==。题目越难，每个决策所对应的中间步骤就越多，这意味着存在更多有待发现的证据 token 以及更多可迁移的知识。",
+        "**跨家族蒸馏：知识差距越大，增益越显著。** 配置 B（跨家族）在 AIME 基准测试上展现了最大的绝对增益。当学生模型与教师模型来自不同模型家族时，教师模型所掌握的推理知识与学生模型已内化的模式差异最大，这使得证据发现变得尤为宝贵。",
+        "表 1：数学推理基准上的主要结果。指标为 Avg@8 准确率（%）。每个基准上的最优结果以粗体标出，次优结果加下划线。\\n\\n| 配置 (Setting) | 方法 (Method) | MATH-500 | Minerva | AMC23 | Olympiad | AIME25 | AIME24 |\\n| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |\\n| **(A)** s: Qwen2.5-1.5B<br>t: Qwen2.5-14B | Base model | 43.33 | 9.10 | 19.06 | 12.44 | 0.00 | 1.25 |\\n| | Offline KD | 46.17 | 14.57 | 23.13 | 16.77 | 0.83 | 1.25 |\\n| | Standard OPD | 51.78 | 12.73 | 26.25 | 17.14 | 0.00 | 2.08 |\\n| | DEAR | 53.15 | 13.83 | 29.06 | 18.53 | 1.25 | 4.58 |\\n| **(B)** s: Qwen2.5-1.5B<br>t: Qwen3-4B | Base model | 43.68 | 8.69 | 20.63 | 12.57 | 0.42 | 1.67 |\\n| | Offline KD | 43.85 | 12.82 | 23.75 | 14.97 | 0.42 | 2.08 |\\n| | Standard OPD | 55.40 | 11.63 | 32.50 | 20.31 | 1.25 | 5.42 |\\n| | DEAR | 56.20 | 13.60 | 30.94 | 21.05 | 3.33 | 4.17 |\\n| **(C)** s: Qwen3-1.7B<br>t: Qwen3-4B | Base model | 71.18 | 20.31 | 46.88 | 35.00 | 12.50 | 14.58 |\\n| | Offline KD | 80.27 | 33.23 | 61.56 | 49.63 | 20.83 | 22.92 |\\n| | Standard OPD | 83.45 | 27.94 | 69.06 | 49.20 | 23.75 | 31.25 |\\n| | DEAR | 84.35 | 28.68 | 71.25 | 50.10 | 25.83 | 34.18 |"
+      ]
+    },
+    {
+      "heading": "4.3 代码生成泛化性 / Generalization to Code Generation",
+      "pageHint": 6,
+      "paragraphs": [
+        "表 2：向代码生成任务的泛化能力。指标为通过率（Pass rate，%）。最优结果以粗体标出，次优结果加下划线。\\n\\n| 方法 (Method) | MBPP | HumanEval | APPS |\\n| :--- | :---: | :---: | :---: |\\n| Base model | 53.36 | 47.56 | 10.51 |\\n| Offline KD | 43.24 | 45.43 | 5.03 |\\n| Standard OPD | 51.31 | 47.71 | 14.34 |\\n| DEAR | 57.05 | 49.84 | 16.90 |",
+        "为了评估 DEAR 是否能够泛化到数学推理之外的领域，我们在代码生成任务上使用配置 A（以 Qwen2.5-1.5B-Instruct 为学生模型，从 Qwen2.5-14B-Instruct 进行蒸馏）开展了实验。我们采用 Eurus-RL-Code (Cui et al., 2025)（共 2.5 万条样本）作为训练数据，并在三个基准测试上进行评估：MBPP+ (Liu et al., 2023)、HumanEval (Chen et al., 2021) 以及 APPS (Hendrycks et al., 2021)。",
+        "表 2 表明 DEAR 的性能增益能够成功迁移至代码生成任务。Offline KD 在所有基准上的表现均低于基础模型，这证实了当执行正确性要求精确的 token 级对齐时，离线策略轨迹是有害的。Standard OPD 在 MBPP 上也出现了性能下降，这与噪声放大问题（Luo et al., 2026）一致。==DEAR 同时解决了这两个问题：相比 Standard OPD，其在 MBPP 上高出 +5.74 个百分点（pp），在 HumanEval 上高出 +2.13 个百分点，在 APPS 上高出 +2.56 个百分点==。在代码中，决策 token 对应控制流选择，而证据 token 则是实现这些选择的 API 调用及具体实施步骤。"
+      ]
+    },
+    {
+      "heading": "4.4 机制分析：形成闭环 / Analysis: Closing the Loop",
+      "pageHint": 6,
+      "paragraphs": [
+        "图 6：证据发现精准锁定高价值 token。(a) 各方法捕获的梯度质量比例（Random：35.5%，Decision-Only：39.1%，DEAR (Ours)：75.8%，增益 +36.8%）。(b) 按语义类别划分的恢复数量（Math Content、Reasoning Flow、Structural；其中 DEAR 恢复的高价值 token 增量分别为 +4,872、+518、+1,653）。",
+        "我们对 DEAR 进行了分析，以验证所发现的 token 确实是支撑决策的证据 token，并理解富证据（evidence-enriched）训练为何有效。",
+        "**证据 token 承载着不成比例的学习信号。** 图 6a 量化了这一覆盖率差距：仅基于决策的选择（熵选择）仅捕获了总梯度质量的 39.1%，仅略高于随机基线（35.9%）。==通过 DEAR 引入证据发现后，覆盖率跃升至 75.8%，几乎使捕获到的学习信号翻倍==。",
+        "**形成闭环：决策是骨架，证据是血肉。** 我们按语义类别对所有回复 token 进行了分类（图 7）。Reasoning Flow（推理流）token 虽然十分稀疏，仅出现 4,170 次，却承载了 1.62 倍于单 token 平均值的优势度（advantage），证实了决策 token 高度浓缩了学习信号。Math Content（数学内容）token 共有 76,777 个，并且（接下页）",
+        "图 7：token 类别分布与优势乘数。柱状图表示 token 数量；虚线表示各类别相对于单 token 平均值的优势。",
+        "图 8：证据找回精准定位到正确区域。每个单元格显示在熵–散度（entropy–divergence）分位数网格上的召回率差异（DEAR − 仅决策）。增益主要集中在低熵、高散度区域。",
+        "单个来看仅具有 $0.94\\times$ 的权重，但凭借庞大的数量在总梯度质量中占据主导地位。这证实了二者的互补角色：==熵负责捕获决策，而 DEAR 则找回存在较大知识差距的大量证据位置==。",
+        "召回率增益热力图（图 8）在空间分布上进一步确认，DEAR 的改进集中在第 2 节（§2）所识别出的证据 token 区域。",
+        "**证据发现具有选择性。**图 6b 显示，DEAR 在所有类别中都找回了明显更多的高价值 token，其中在 Math Content 类别上的绝对增益最大。==证据显著性得分（Evidence Salience Score，$\\hat{a} \\times (1 + \\hat{\\delta})$）通过同时要求与决策存在语义关联以及师生之间存在知识差距，从而将证据与噪声区分开来==。",
+        "**富含证据的训练信号随时间产生复利效应。**图 9 表明，DEAR 在整个训练过程中持续获得更高的奖励，且差距随着训练推进不断扩大。当学生模型在早期学到证据后，其后续生成的轨迹质量会随之提升，并进一步暴露出更多证据 token，从而形成==复利效应==。相比之下，标准 OPD 表现出较高的裁剪率（clip ratio，见附录 C），这是误差累积 token 带来噪声更新的典型症状，而 DEAR 则避免了这一问题。",
+        "图 9：训练奖励随训练步数的变化。DEAR 在整个训练过程中均取得更高的奖励，且这一差距随训练推进不断扩大。"
+      ]
+    },
+    {
+      "heading": "4.5 消融实验 / Ablation Studies",
+      "pageHint": 7,
+      "paragraphs": [
+        "我们在 Setting C（从 Qwen3-4B-Instruct 蒸馏至 Qwen3-1.7B）上对 DEAR 的各个组件进行消融实验，该设置具有最强的基线性能，因此也是检验各组件贡献的最严苛测试。",
+        "**组件消融：仅决策 vs. 决策 + 证据。**移除第 2 阶段（证据发现）会将 DEAR 退化为基于熵选择的 OPD（仅决策蒸馏）。表 3 报告了全部三种设置下的数学平均准确率。仅使用决策时，其表现在各设置下均与标准 OPD 相当，证实了即便没有证据，选择性训练本身也具有价值。加入证据发现后，==所有三种设置均获得了进一步且一致的性能提升==，表明证据 token 承载着仅靠决策无法捕获的互补知识。这一增益在 Setting B（跨模型家族）中最大，该设置下的决策–证据差距也最为显著。",
+        "表 3：组件消融实验。所有设置下的数学平均准确率（%）。移除第 2 阶段后，DEAR 退化为仅基于决策的蒸馏。证据发现带来了稳定且互补的性能提升。",
+        "| 方法 | Setting A | Setting B | Setting C |\n| :--- | :---: | :---: | :---: |\n| Standard OPD | 18.33 | 21.09 | 47.44 |\n| Decisions only | 18.82 | 20.01 | 48.22 |\n| DEAR | 19.86 | 21.55 | 49.06 |",
+        "图 10：对筛选比例的敏感性分析。左图：决策比例 $p$（仅第 1 阶段，无证据）；右图：在固定决策比例 $p = 0.2$ 时的证据比例 $q$。两个阶段均受益于稀疏性；在更高比例下性能会平缓下降。",
+        "**对决策比例 $p$ 和证据比例 $q$ 的敏感性。**图 10 分别独立扫描了这两个比例。对于决策比例 $p$（左图，仅第 1 阶段），性能在 $0.2$ 到 $0.6$ 之间保持稳定，而在 $p = 0.8$ 时出现下降，原因是低熵噪声 token 稀释了决策集合。这证实了仅决策蒸馏在较宽的范围内对 $p$ 的选择具有鲁棒性；被广泛采用的 $p = 0.2$（Wang et al., 2026）已接近最优。对于证据比例 $q$（右图，固定 $p = 0.2$ 的完整 DEAR），==最优点位于 $q = 0.2$==，随着余弦门控（cosine gate）纳入相关性更低的 token，性能在更高比例下平缓下降。两个阶段均受益于稀疏性：聚焦于高质量的 token 子集优于覆盖面更广但噪声更多的集合。"
+      ]
+    },
+    {
+      "heading": "5 相关工作 / Related Work",
+      "pageHint": 8,
+      "paragraphs": [
+        "**同策略蒸馏（On-policy distillation）。**知识蒸馏（Hinton et al., 2015）将能力从教师模型迁移至学生模型。OPD 将其扩展到自回归生成中：学生模型依据自身策略进行采样推演（roll out），而教师模型则提供 token 级别的监督信号（Agarwal et al., 2024; Gu et al., 2024）。近期的分析指出了几种关键的失效模式：Luo et al. (2026) 将模型崩溃归因于重复 token 的优势放大；Li et al. (2026) 将训练不稳定归因于漂移前缀上的信号退化；Zhang et al. (2026) 表明聚焦于推理前缀有助于提升稳定性。这些研究都指向同一个核心结论：对所有 token 进行无差别训练既低效又易导致不稳定。DEAR 更进一步，追问究竟应当选择哪些 token，并将决策与证据区分开来。",
+        "**token 级别的选择性训练。**Wang et al. (2026) 证明，仅在熵最高的 top-20% token 上训练即可匹敌全序列训练。Jin et al. (2026) 提出在高熵位置使用前向 KL 散度；Ko et al. (2026) 采用基于奖励的裁剪后再进行熵筛选。这些方法确立了熵作为决策 token 有效代理指标的地位。同期，Xu et al. (2026) 形式化地定义了“熵盲区”（entropy blind spot），而 Feng et al. (2024) 提出了基于关键点的渐进式蒸馏。这些方法均将 token 选择视为单信号打分问题。==DEAR 则采用两阶段流程：先由熵识别决策，再由余弦相似度发掘任何单一信号都无法触及的证据 token==。",
+        "**推理链的结构。**近期研究表明，推理能力高度集中在稀疏且关键的位置上。Shen et al. (2026) 发现，在推理阶段仅纠正约 $\\sim 8\\%$ 的“决策 token”即可恢复完整的推理性能，且这些 token 高度富集了与规划相关的词汇。Wang et al. (2026) 证实，高熵 token（即我们所识别的决策标记）承载了绝大多数的学习信号。我们的工作补充了这一研究脉络，识别出了第二个关键组成部分：==用于支撑并论证决策的证据 token，它们由于学生模型的不确定性较低，对基于熵的方法而言是不可见的==。"
+      ]
+    },
+    {
+      "heading": "6 结论 / Conclusion",
+      "pageHint": 8,
+      "paragraphs": [
+        "推理链中承载着两类无法被同一个选择器捕获的可迁移知识：==一类是通过学生模型不确定性显现出来的决策，另一类是隐藏在“自信的错误”背后、必须通过其与决策的关系才能被发现的证据==。DEAR 将这一发现转化为可操作的方法，在数学与代码基准测试上始终优于标准 OPD，且增益随问题难度的增加而扩大。完整的推理蒸馏不仅需要迁移“在何处做决策”，还需要迁移“为这些决策提供依据的知识”。"
+      ]
+    },
+    {
+      "heading": "局限性 / Limitations",
+      "pageHint": 9,
+      "paragraphs": [
+        "DEAR 在训练过程中需要访问学生模型的隐藏状态（hidden states），这会为每个样本增加一层激活值的显存开销。我们的评估主要聚焦于数学推理和代码生成；==决策–证据结构在常识推理与科学问答等其他推理领域中的普适性仍有待验证==。决策比例和证据比例（$p, q$）在整个训练过程中保持固定；采用随着训练推进逐步扩大证据覆盖范围的自适应调度策略，可能会带来进一步的收益。此外，我们将 token 划分为决策与证据的语义分类目前依赖于表层启发式规则；若能通过针对单个位置的因果干预进行更严谨的表征，将进一步夯实本框架的理论基础。"
+      ]
+    }
+  ]
+}
