@@ -85,7 +85,7 @@ export interface PaperTranslation {
   sections: TranslationSection[];
 }
 
-export type ViewMode = 'timeline' | 'themes' | 'tracks' | 'notes';
+export type ViewMode = 'timeline' | 'themes' | 'tracks' | 'collaborators' | 'notes';
 export type RoleFilter = 'all' | 'lead-or-corr' | 'top3' | 'report';
 export type ReadFilter = 'all' | 'unread' | 'read' | 'starred';
 

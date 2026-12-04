@@ -32,7 +32,7 @@ export function PaperCard({
   onToggleStar,
 }: PaperCardProps) {
   const theme = note?.theme ? THEME_MAP[note.theme] : null;
-  const isPreprint = paper.venue === '预印本';
+  const isPreprint = paper.venue.startsWith('预印本');
   const isKeyRole =
     paper.roleZh.includes('负责人') || paper.roleZh.includes('共同通讯');
 

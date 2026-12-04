@@ -29,6 +29,7 @@ import { PaperCard } from './components/PaperCard';
 import { EventCard } from './components/EventCard';
 import { ReaderDrawer, type DrawerMode } from './components/ReaderDrawer';
 import { CommandSearch } from './components/CommandSearch';
+import { CollaboratorsView } from './components/CollaboratorsView';
 
 const STORAGE_READ_KEY = 'song_collection_read_v1';
 const STORAGE_STAR_KEY = 'song_collection_star_v1';
@@ -574,6 +575,12 @@ export function App() {
                 </section>
               ))}
             </div>
+          ) : viewMode === 'collaborators' ? (
+            <CollaboratorsView
+              papers={papers}
+              notesById={notesById}
+              onOpenReader={openReader}
+            />
           ) : (
             <div>
               <div className="group-header">

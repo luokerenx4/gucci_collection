@@ -144,4 +144,9 @@ export const CATALOG_NOTES = [
       { label: 'ArkEvo Ludens', url: 'https://github.com/Arkevo-Lab/Ludens' },
     ],
   },
+  {
+    title: '2026-12-04 会议录用全量核查补录',
+    body: '对底稿中 29 篇标为「预印本」的论文逐篇联网复核 ACL Anthology、NeurIPS 官网与 OpenReview，补录 5 篇新确认录用顶会（DORA → NeurIPS 2026；Distill Where You Fail → EMNLP 2026 主会；TopoCurate、SKILL0、Skill0.5 → EMNLP 2026 Findings），并标注 7 篇处于 ICLR 2027 公开在审状态的论文（CoBA-RL、VitaBench 2.0、Learning to Act under Noise、CAST、AgentOPSD、UrbanGround、PluginRSI）。',
+    links: [],
+  },
 ];

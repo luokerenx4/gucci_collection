@@ -865,7 +865,7 @@
     "datePrecision": "day",
     "dateBasis": "作品集所列公开日期",
     "section": "2026 年 Q1　美团：推理模型、环境合成与评测",
-    "venue": "预印本",
+    "venue": "预印本 · ICLR 2027 在审",
     "roleZh": "Zhiyuan Yao 领衔；Qi Gu 第 8/10",
     "authors": [
       "Zhiyuan Yao",
@@ -888,7 +888,12 @@
     "pages": 15,
     "bytes": 2071085,
     "sha256": "0f285f2212ad1edddce18d4f385a4fae645d18fdb73c7dc81148e21135fd476d",
-    "links": []
+    "links": [
+      {
+        "label": "OpenReview",
+        "url": "https://openreview.net/forum?id=9LAod6EeXg"
+      }
+    ]
   },
   {
     "id": "2602.03584",
@@ -1036,7 +1041,7 @@
     "datePrecision": "day",
     "dateBasis": "作品集所列公开日期",
     "section": "2026 年 Q1　美团：推理模型、环境合成与评测",
-    "venue": "预印本",
+    "venue": "EMNLP 2026 Findings",
     "roleZh": "Jinluan Yang 领衔；Qi Gu 第 6/10，共同通讯",
     "authors": [
       "Jinluan Yang",
@@ -1059,7 +1064,12 @@
     "pages": 21,
     "bytes": 848114,
     "sha256": "1621f4034b5ceb6973e38de6f2378bfd438e10d4bdca0ebb1c5d77c85f1889bf",
-    "links": []
+    "links": [
+      {
+        "label": "会议版",
+        "url": "https://aclanthology.org/2026.findings-emnlp.1969/"
+      }
+    ]
   },
   {
     "id": "2603.10848",
@@ -1097,7 +1107,7 @@
     "datePrecision": "day",
     "dateBasis": "作品集所列公开日期",
     "section": "2026 年 Q2　技能、评委与训练系统",
-    "venue": "预印本",
+    "venue": "EMNLP 2026 Findings",
     "roleZh": "Zhengxi Lu 领衔；Qi Gu 第 5/10，共同通讯",
     "authors": [
       "Zhengxi Lu",
@@ -1120,7 +1130,12 @@
     "pages": 22,
     "bytes": 2072291,
     "sha256": "60449922ad4990806cdba4775f07dc772c8a5b5c2db48ffdf7cee26235a449c0",
-    "links": []
+    "links": [
+      {
+        "label": "会议版",
+        "url": "https://aclanthology.org/2026.findings-emnlp.215/"
+      }
+    ]
   },
   {
     "id": "2604.18240",
@@ -1167,7 +1182,7 @@
     "datePrecision": "day",
     "dateBasis": "作品集所列公开日期",
     "section": "2026 年 Q2　技能、评委与训练系统",
-    "venue": "预印本",
+    "venue": "NeurIPS 2026",
     "roleZh": "Tianhao Hu 领衔；Qi Gu 第 16/19，共同通讯",
     "authors": [
       "Tianhao Hu",
@@ -1199,7 +1214,12 @@
     "pages": 28,
     "bytes": 829504,
     "sha256": "709b2335f984328f51aa63bdc4a0449921f5ce85721a927303b7f331d2bd6ba0",
-    "links": []
+    "links": [
+      {
+        "label": "NeurIPS 页面",
+        "url": "https://nips.cc/virtual/2026/poster/154440"
+      }
+    ]
   },
   {
     "id": "2605.06130",
@@ -1332,7 +1352,7 @@
     "datePrecision": "day",
     "dateBasis": "作品集所列公开日期",
     "section": "2026 年 Q2　技能、评委与训练系统",
-    "venue": "预印本",
+    "venue": "预印本 · ICLR 2027 在审",
     "roleZh": "Yuxin Chen 领衔；Qi Gu 第 10/14，共同通讯",
     "authors": [
       "Yuxin Chen",
@@ -1373,7 +1393,7 @@
     "datePrecision": "day",
     "dateBasis": "作品集所列公开日期",
     "section": "2026 年 Q2　技能、评委与训练系统",
-    "venue": "预印本",
+    "venue": "预印本 · ICLR 2027 在审",
     "roleZh": "Yuxin Chen 领衔；Qi Gu 第 8/12，共同通讯",
     "authors": [
       "Yuxin Chen",
@@ -1398,7 +1418,12 @@
     "pages": 19,
     "bytes": 2300792,
     "sha256": "464081c6f9a691d2402cd67825109a38e4b60c861446ee394bf964c6d23fb4ab",
-    "links": []
+    "links": [
+      {
+        "label": "OpenReview",
+        "url": "https://openreview.net/forum?id=NtvUJZrh6o"
+      }
+    ]
   },
   {
     "id": "2605.28424",
@@ -1407,7 +1432,7 @@
     "datePrecision": "day",
     "dateBasis": "作品集所列公开日期",
     "section": "2026 年 Q2　技能、评委与训练系统",
-    "venue": "预印本",
+    "venue": "EMNLP 2026 Findings",
     "roleZh": "Jiapeng Zhu 领衔；Qi Gu 第 5/8，共同通讯",
     "authors": [
       "Jiapeng Zhu",
@@ -1428,7 +1453,12 @@
     "pages": 16,
     "bytes": 4674750,
     "sha256": "912833812851a483fdb3be571a6ed3d200927fcb621297b2c9b174728cd2b07d",
-    "links": []
+    "links": [
+      {
+        "label": "会议版",
+        "url": "https://aclanthology.org/2026.findings-emnlp.917/"
+      }
+    ]
   },
   {
     "id": "2605.28534",
@@ -1535,7 +1565,7 @@
     "datePrecision": "day",
     "dateBasis": "作品集所列公开日期",
     "section": "2026 年 Q3　从回合级反馈到开放世界",
-    "venue": "预印本",
+    "venue": "预印本 · ICLR 2027 在审",
     "roleZh": "Yu Wang 领衔；Qi Gu 第 7/11，共同通讯",
     "authors": [
       "Yu Wang",
@@ -1559,7 +1589,12 @@
     "pages": 29,
     "bytes": 1156993,
     "sha256": "3728c9bb3cad0f83ea393a8d42d9ddd242a2bb900081f317e1fc44462c604284",
-    "links": []
+    "links": [
+      {
+        "label": "OpenReview",
+        "url": "https://openreview.net/forum?id=fVEHd1is5g"
+      }
+    ]
   },
   {
     "id": "2607.26784",
@@ -1606,7 +1641,7 @@
     "datePrecision": "day",
     "dateBasis": "作品集所列公开日期",
     "section": "2026 年 Q3　从回合级反馈到开放世界",
-    "venue": "预印本",
+    "venue": "EMNLP 2026 主会",
     "roleZh": "Zhuowen Han 领衔；Qi GU 第 10/12",
     "authors": [
       "Zhuowen Han",
@@ -1631,7 +1666,12 @@
     "pages": 13,
     "bytes": 1286395,
     "sha256": "db3ae69243a056dd1d24e2e9193d50cc893182c2a719b5f0a9781e988f3778fb",
-    "links": []
+    "links": [
+      {
+        "label": "会议版",
+        "url": "https://aclanthology.org/2026.emnlp-main.2089/"
+      }
+    ]
   },
   {
     "id": "2608.05987",
@@ -1640,7 +1680,7 @@
     "datePrecision": "day",
     "dateBasis": "作品集所列公开日期",
     "section": "2026 年 Q3　从回合级反馈到开放世界",
-    "venue": "预印本",
+    "venue": "预印本 · ICLR 2027 在审",
     "roleZh": "Zi-Han Wang 领衔；Qi Gu 第 10/13，共同通讯",
     "authors": [
       "Zi-Han Wang",
@@ -1706,7 +1746,7 @@
     "datePrecision": "day",
     "dateBasis": "作品集所列公开日期",
     "section": "2026 年 Q3　从回合级反馈到开放世界",
-    "venue": "预印本",
+    "venue": "预印本 · ICLR 2027 在审",
     "roleZh": "Tianjie Ju 领衔；Qi Gu 第 16/18，共同通讯",
     "authors": [
       "Tianjie Ju",
@@ -1746,7 +1786,7 @@
     "datePrecision": "day",
     "dateBasis": "作品集所列公开日期",
     "section": "2026 年 Q3　从回合级反馈到开放世界",
-    "venue": "预印本",
+    "venue": "预印本 · ICLR 2027 在审",
     "roleZh": "Yaorui Shi 领衔；Xierui Song 第 6/8，共同通讯",
     "authors": [
       "Yaorui Shi",
@@ -2037,7 +2077,7 @@
       "Sen Cui",
       "Ziang Ye",
       "Yu Wang",
-      "Yan Feng2",
+      "Yan Feng",
       "Xierui Song",
       "Yu Zhang",
       "Tingting Zhu"

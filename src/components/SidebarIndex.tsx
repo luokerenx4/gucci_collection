@@ -4,6 +4,7 @@ import {
   FileText,
   Layers,
   Search,
+  Users,
   X,
 } from 'lucide-react';
 import { SECTIONS, THEMES } from '../data/catalogMeta';
@@ -140,10 +141,17 @@ export function SidebarIndex({
           </button>
           <button
             type="button"
-            className={`view-btn ${viewMode === 'notes' ? 'active' : ''}`}
+            className={`view-btn ${viewMode === 'collaborators' ? 'active' : ''}`}
+            onClick={() => onViewModeChange('collaborators')}
+          >
+            <Users size={13} /> 合作图谱
+          </button>
+          <button
+            type="button"
+            className={`view-btn view-btn-full ${viewMode === 'notes' ? 'active' : ''}`}
             onClick={() => onViewModeChange('notes')}
           >
-            <FileText size={13} /> 编目考据
+            <FileText size={13} /> 编目考据与会议口径
           </button>
         </div>
       </div>
@@ -212,7 +220,7 @@ export function SidebarIndex({
                 className={`index-item ${active ? 'active' : ''}`}
                 onClick={() => {
                   onSelectSection(active ? null : sec.id);
-                  if (viewMode === 'tracks' || viewMode === 'notes') {
+                  if (viewMode === 'tracks' || viewMode === 'notes' || viewMode === 'collaborators') {
                     onViewModeChange('timeline');
                   }
                 }}
@@ -244,7 +252,7 @@ export function SidebarIndex({
                 className={`index-item ${active ? 'active' : ''}`}
                 onClick={() => {
                   onSelectTheme(active ? null : theme.id);
-                  if (viewMode === 'tracks' || viewMode === 'notes') {
+                  if (viewMode === 'tracks' || viewMode === 'notes' || viewMode === 'collaborators') {
                     onViewModeChange('themes');
                   }
                 }}
